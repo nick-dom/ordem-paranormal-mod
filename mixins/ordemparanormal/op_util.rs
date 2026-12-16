@@ -183,7 +183,21 @@ pub fn op_aplicar_efeitos(
         match e {
             Efeito::Dano { valor, elemento } => {
                 if let Some((id, at, _)) = op_mira_mob(game, 12.0, 0.9) {
-                    let aplicou = op_dano_mob(game, id, *valor as f32);
+                    // Ciclo de elementos: dano do elemento opressor é DOBRADO
+                    // na ameaça (com partículas críticas).
+                    let mut dano = *valor as f32;
+                    if let Some((alvo_elem, _vd)) =
+                        crate::game::ordemparanormal::jogo::ameaca_por_mob(id)
+                    {
+                        if crate::game::ordemparanormal::jogo::multiplicador_elemental(
+                            elemento, &alvo_elem,
+                        ) > 1.0
+                        {
+                            dano *= 2.0;
+                            op_particulas(game, uuid, ParticleType::Crit, at, 20, 0.6);
+                        }
+                    }
+                    let aplicou = op_dano_mob(game, id, dano);
                     op_particulas(game, uuid, op_particula_elemento(elemento), at, 24, 0.4);
                     op_som(
                         game,
@@ -237,6 +251,50 @@ pub fn op_aplicar_efeitos(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Aplica um `EventoTick` do motor RPG no mundo para o jogador `uuid`.
+/// Dano nativo só no jogador local (identificado pela posição, que bate com
+/// `game.player`); os demais recebem o dano na ficha e o aviso no chat.
+pub fn aplicar_evento(
+    game: &mut Game<'_>,
+    uuid: u128,
+    ev: crate::game::ordemparanormal::jogo::EventoTick,
+    local: Option<[f64; 3]>,
+) {
+    use crate::game::ordemparanormal::jogo::EventoTick;
+    match ev {
+        EventoTick::Chat(m) => {
+            let _ = game.native_tell(uuid, op_msg_text(&m));
+        }
+        EventoTick::Actionbar(m) => {
+            let _ = game.native_action_bar(uuid, op_msg_text(&m));
+        }
+        EventoTick::DanoJogador(q, _motivo) => {
+            let Some(alvo) = local else { return };
+            if let Some(p) = game.player.as_mut() {
+                let d = (p.position.x - alvo[0]).abs()
+                    + (p.position.y - alvo[1]).abs()
+                    + (p.position.z - alvo[2]).abs();
+                if d < 0.5 {
+                    let novo = (p.health.health() - q as f32).max(0.0);
+                    let _ = p.set_health(novo, false);
+                }
+            }
+        }
+        EventoTick::Som(som, volume, pitch) => {
+            // Som privado: na posição do jogador alvo, se conhecida.
+            let at = local.unwrap_or([0.0, 64.0, 0.0]);
+            let _ = game.native_play_sound_to(
+                uuid,
+                &som,
+                "neutral",
+                Some(at),
+                volume,
+                pitch,
+            );
         }
     }
 }

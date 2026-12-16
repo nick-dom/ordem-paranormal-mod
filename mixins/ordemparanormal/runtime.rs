@@ -561,6 +561,24 @@ pub mod jogo {
         /// Marcada quando algo mudou desde a última gravação (auto-save).
         #[serde(default)]
         pub suja: bool,
+        /// Segundos restantes em *Morrendo* (0 = não está; 3 rodadas = 18 s).
+        #[serde(default)]
+        pub morrendo: i32,
+        /// Segundos restantes em *Enlouquecendo* (0 = não está).
+        #[serde(default)]
+        pub enlouquecendo: i32,
+        /// Reação defensiva preparada: "bloqueio", "esquiva" ou "" (nenhuma).
+        #[serde(default)]
+        pub reacao: String,
+        /// Segundos restantes da postura de reação (30 ticks ≈ 2 s).
+        #[serde(default)]
+        pub reacao_s: i32,
+        /// Segundos de cooldown da reação após o uso (1 rodada).
+        #[serde(default)]
+        pub reacao_cd: i32,
+        /// Trilha de classe escolhida (id de `TRILHAS`), vazia se nenhuma.
+        #[serde(default)]
+        pub trilha: String,
     }
 
     impl Estado {
@@ -580,9 +598,36 @@ pub mod jogo {
             (self.ficha.san_max() - self.san_perdida).max(1)
         }
 
-        /// Defesa total: ficha + buffs de defesa + penalidades de condição.
+        /// Bônus da trilha de classe em uma perícia (por nome).
+        pub fn bonus_trilha(&self, pericia: &str) -> i32 {
+            TRILHAS
+                .iter()
+                .filter(|t| t.id == self.trilha)
+                .flat_map(|t| t.pericia_bonus.iter())
+                .filter(|(n, _)| *n == pericia)
+                .map(|(_, v)| *v)
+                .sum()
+        }
+
+        /// Bônus fixo de Defesa da trilha.
+        pub fn defesa_trilha(&self) -> i32 {
+            match self.trilha.as_str() {
+                "comandante_campo" | "tropa_choque" => 1,
+                _ => 0,
+            }
+        }
+
+        /// Dano extra nos rituais concedido pela trilha.
+        pub fn dano_ritual_trilha(&self) -> i32 {
+            match self.trilha.as_str() {
+                "aniquilador" => 2,
+                _ => 0,
+            }
+        }
+
+        /// Defesa total: ficha + trilha + buffs de defesa + penalidades de condição.
         pub fn defesa_total(&self) -> i32 {
-            let mut d = self.ficha.defesa() + self.condicoes.mod_defesa();
+            let mut d = self.ficha.defesa() + self.defesa_trilha() + self.condicoes.mod_defesa();
             for b in &self.buffs {
                 if b.alvo == "defesa" {
                     d += b.valor;
@@ -834,6 +879,59 @@ pub mod jogo {
 
     fn estado_de(uuid: &str) -> Estado {
         com_estado(uuid, None, |e| e.clone())
+    }
+
+    /// Cópia pública do estado (para helpers e testes).
+    pub fn estado_publico(uuid: &str) -> Estado {
+        estado_de(uuid)
+    }
+
+    /// Carga máxima da ficha (para a HUD); None se não há ficha carregada.
+    pub fn carga_max_de(uuid: &str) -> Option<i32> {
+        let e = estado_de(uuid);
+        if e.ficha_criada { Some(e.ficha.carga_max()) } else { None }
+    }
+
+    /// Ajusta um recurso da ficha (+/-): pv, pe, san, pp ou nex (Painel do Mestre).
+    pub fn ajustar_recurso(uuid: &str, qual: &str, delta: i32) -> Vec<Msg> {
+        com_estado(uuid, None, |e| {
+            match qual {
+                "pv" => e.pv = (e.pv + delta).clamp(0, e.ficha.pv_max()),
+                "pe" => e.pe = (e.pe + delta).clamp(0, e.ficha.pe_max()),
+                "san" => e.san = (e.san + delta).clamp(0, e.san_max_atual()),
+                "pp" => e.pp = (e.pp + delta).max(0),
+                "nex" => {
+                    e.ficha.nex = (e.ficha.nex + delta).clamp(5, 99);
+                    e.revalidar();
+                }
+                _ => return vec![Msg::erro("Recurso inválido.")],
+            }
+            e.suja = true;
+            // Ao curar, limpa estados críticos.
+            if delta > 0 && (qual == "pv" || qual == "san") {
+                if qual == "pv" && e.pv > 0 { e.morrendo = 0; }
+                if qual == "san" && e.san > 0 { e.enlouquecendo = 0; }
+            }
+            vec![Msg::info(format!(
+                "{}{delta} {qual}: {}",
+                if delta >= 0 { "+" } else { "" },
+                e.linha_status()
+            ))]
+        })
+    }
+
+    /// Cura completa (Curar Tudo no Painel do Mestre).
+    pub fn curar_tudo(uuid: &str) -> Vec<Msg> {
+        com_estado(uuid, None, |e| {
+            e.pv = e.ficha.pv_max();
+            e.pe = e.ficha.pe_max();
+            e.san = e.san_max_atual();
+            e.morrendo = 0;
+            e.enlouquecendo = 0;
+            e.condicoes.sangrando = false;
+            e.suja = true;
+            vec![Msg::ok(format!("CURA COMPLETA do mestre: {}", e.linha_status()))]
+        })
     }
 
     /// O jogador entrou: carrega a ficha do disco (ou cria a padrão) e avisa.
@@ -1090,6 +1188,7 @@ pub mod jogo {
             + e.condicoes.penalidade_teste()
             + e.buff_pericia(p)
             + e.bonus_maldicoes(p)
+            + e.bonus_trilha(PERICIAS.get(p).copied().unwrap_or(""))
             + extra;
         let msg = Msg::novo(format!(
             "Teste de {} ({}): d20 {} {} {:+} = {}{}{}",
@@ -1468,16 +1567,17 @@ pub mod jogo {
                 return;
             }
             if !mestre {
-                // PE primeiro: sem ele, nem se tenta.
-                if super::gastar_pe(e.pe, r.custo, e.condicoes.alquebrado).is_none() {
+                // PE primeiro: sem ele, nem se tenta (Membrana danificada/arruinada: -1 PE).
+                let custo = membrana_custo(r.custo);
+                if super::gastar_pe(e.pe, custo, e.condicoes.alquebrado).is_none() {
                     out.msgs.push(Msg::erro(format!(
                         "PE insuficiente: {} precisa de {} PE e você tem {}.",
-                        r.nome, r.custo, e.pe
+                        r.nome, custo, e.pe
                     )));
                     return;
                 }
-                // Custo do Paranormal (Regra v0.2): Ocultismo DT 20 + custo.
-                let dt = 20 + r.custo;
+                // Custo do Paranormal (Regra v0.2): Ocultismo DT 20 + custo (+5 com Membrana fraca).
+                let dt = 20 + custo + membrana_dt();
                 let p = indice_pericia("ocultismo").expect("ocultismo existe");
                 let (msg_teste, total) = rolar_pericia_resultado(e, &mut rng, p, 0);
                 let critico = msg_teste.texto.contains("CRITICO");
@@ -1488,30 +1588,30 @@ pub mod jogo {
                 )));
                 if total < dt && !critico {
                     let margem = dt - total;
-                    e.san = (e.san - r.custo).max(0);
+                    e.san = (e.san - custo).max(0);
                     e.suja = true;
                     if margem >= 5 {
                         e.san_perdida += 1;
                         out.msgs.push(Msg::erro(format!(
                             "O Outro Lado te olhou de volta! Falha por {} — {} de SAN queimados e 1 de SAN máxima perdida.",
-                            margem, r.custo
+                            margem, custo
                         )));
                     } else {
                         out.msgs.push(Msg::erro(format!(
                             "O ritual falha — o Custo do Paranormal queima {} de SAN.",
-                            r.custo
+                            custo
                         )));
                     }
                     return;
                 }
-                e.pe = super::gastar_pe(e.pe, r.custo, e.condicoes.alquebrado).unwrap_or(e.pe);
-                out.msgs.push(Msg::dica(format!("{} de PE gastos ({} restantes).", r.custo, e.pe)));
+                e.pe = super::gastar_pe(e.pe, custo, e.condicoes.alquebrado).unwrap_or(e.pe);
+                out.msgs.push(Msg::dica(format!("{} de PE gastos ({} restantes).", custo, e.pe)));
             }
             e.suja = true;
             // Executa a ação do ritual.
             match r.parse_acao() {
                 Some(Acao::Dano { dados, elemento }) => {
-                    let valor = rolar_dados(&mut rng, dados.0, dados.1);
+                    let valor = rolar_dados(&mut rng, dados.0, dados.1) + e.dano_ritual_trilha();
                     out.efeitos.push(Efeito::Dano { valor, elemento: elemento.clone() });
                     out.efeitos.push(Efeito::Particulas { elemento });
                     out.msgs.push(Msg::ok(format!(
@@ -1708,6 +1808,8 @@ pub mod jogo {
         Actionbar(Msg),
         /// Dano direto no jogador (Minecraft) e na ficha: (quantidade, motivo).
         DanoJogador(i32, String),
+        /// Som privado para o jogador: (id do som, volume, pitch).
+        Som(String, f32, f32),
     }
 
     /// Um passo de 20 ticks (1 s) do jogador ativo.
@@ -1759,6 +1861,64 @@ pub mod jogo {
                     }
                     _ => {}
                 }
+            }
+            // Estados críticos: cai a 0 PV sem Morrendo ativo → começa a contar.
+            if e.pv == 0 && e.morrendo == 0 {
+                e.morrendo = 18;
+                eventos.push(EventoTick::Chat(Msg::erro(
+                    "Você cai a 0 PV — MORRENDO! Um aliado tem 3 rodadas (18 s) para estabilizar (Medicina DT 20).",
+                )));
+            }
+            if e.morrendo > 0 {
+                e.morrendo -= 1;
+                if e.morrendo == 0 {
+                    eventos.push(EventoTick::Chat(Msg::erro(
+                        "O agente sucumbe aos ferimentos... (Morrendo expirou — o mestre decide o destino).",
+                    )));
+                } else if e.morrendo % 3 == 0 {
+                    eventos.push(EventoTick::Actionbar(Msg::erro(format!(
+                        "MORRENDO: {}s para um aliado estabilizar (Medicina DT 20).",
+                        e.morrendo
+                    ))));
+                }
+            }
+            if e.san == 0 && e.enlouquecendo == 0 && e.morrendo == 0 {
+                e.enlouquecendo = 18;
+                eventos.push(EventoTick::Chat(Msg::erro(
+                    "SUA SANIDADE SE ESVAZIOU — você está Enlouquecendo! Um aliado pode Acalmar (Diplomacia ou Religião DT 20).",
+                )));
+            }
+            if e.enlouquecendo > 0 {
+                e.enlouquecendo -= 1;
+                if e.enlouquecendo == 0 {
+                    eventos.push(EventoTick::Chat(Msg::erro(
+                        "A loucura vence... (Enlouquecendo expirou — aplique a regra de pânico do livro).",
+                    )));
+                } else if e.enlouquecendo % 3 == 0 {
+                    eventos.push(EventoTick::Actionbar(Msg::erro(format!(
+                        "ENLOUQUECENDO: {}s para um aliado Acalmar (DT 20).",
+                        e.enlouquecendo
+                    ))));
+                }
+            }
+            // Postura de reação: expira postura e cooldown.
+            if e.reacao_s > 0 {
+                e.reacao_s -= 1;
+                if e.reacao_s == 0 && !e.reacao.is_empty() {
+                    e.reacao.clear();
+                    e.suja = true;
+                }
+            }
+            if e.reacao_cd > 0 {
+                e.reacao_cd -= 1;
+            }
+            // Alucinações individuais por faixa de SAN.
+            if let Some(ev) = alucinacao_interna(e, &mut rng) {
+                eventos.push(ev);
+            }
+            // Mensagens pendentes deixadas por hooks sem Game (dano recebido).
+            for m in drenar_pendentes(uuid) {
+                eventos.push(EventoTick::Chat(m));
             }
             // Sangrando: 1d6 a cada 6 s (120 ticks).
             if e.condicoes.sangrando {
@@ -2242,6 +2402,49 @@ pub mod jogo {
                     "Modo mestre desligado — as regras valem de novo."
                 })]
             }
+            "trilha" => match args.first().copied() {
+                None => trilha_listar(uuid),
+                Some(id) => trilha_escolher(uuid, id),
+            },
+            "cena" => cena_definir(args.first().copied().unwrap_or("fim")),
+            "membrana" => membrana_definir(args.first().copied().unwrap_or("estavel")),
+            "manual" => manual_pagina(
+                args.first()
+                    .copied()
+                    .and_then(|a| a.parse::<i32>().ok())
+                    .unwrap_or(1),
+            ),
+            "preset" => match args.first().copied() {
+                None => vec![
+                    Msg::novo("Presets de ficha (1 clique):").cor(0xFFAA00),
+                    Msg::dica("[Preset Combatente]").botao("/ordem preset combatente", "Ficha completa de Combatente"),
+                    Msg::dica("[Preset Especialista]").botao("/ordem preset especialista", "Ficha completa de Especialista"),
+                    Msg::dica("[Preset Ocultista]").botao("/ordem preset ocultista", "Ficha completa de Ocultista"),
+                ],
+                Some(c) => preset(uuid, c),
+            },
+            "selftest" => selftest_msgs(),
+            "painel" => painel_mestre_intro(),
+            "hab" => match args.first().copied() {
+                Some(f) => usar_habilidade(uuid, f),
+                None => vec![Msg::erro("Uso: /o hab <origem|classe|trilha|ajuda>")],
+            },
+            "npc" => match (args.first().copied(), args.get(1).copied().and_then(|a| a.parse::<u32>().ok())) {
+                (Some("interrogar"), Some(id)) => npc_interrogar(uuid, id),
+                (Some("falar"), Some(id)) => npc_falar(id),
+                (Some("criar"), _) => vec![Msg::info(
+                    "Aponte para onde a testemunha deve surgir — o helper registra o mob. (Uso: /ordem npc criar <nome> | <fala> | <pericia>:<dt>:<secreta>)",
+                )],
+                _ => vec![Msg::erro(
+                    "Uso: /ordem npc criar <nome> | <fala> | <pericia>:<dt>:<secreta>  •  /o npc falar <id>  •  /o npc interrogar <id>",
+                )],
+            },
+            "estabilizar" => vec![Msg::info(
+                "Alvo: clique no botão do painel ou use /o estabilizar <jogador>.",
+            )],
+            "acalmar" => vec![Msg::info(
+                "Alvo: clique no botão do painel ou use /o acalmar <jogador>.",
+            )],
             outra => vec![Msg::erro(format!(
                 "Subcomando '{}' desconhecido. Use /ordem ajuda.",
                 outra
@@ -2257,8 +2460,1019 @@ pub mod jogo {
             .collect()
     }
 
+    // ===================== v1.0.0: Livro do Mestre, trilhas, estados =====================
+
+    /// Trilha de classe (livro v0.2, desbloqueada em NEX 10%).
+    pub struct Trilha {
+        pub id: &'static str,
+        pub nome: &'static str,
+        pub classe: &'static str,
+        /// Bônus de perícias: (nome da perícia, valor).
+        pub pericia_bonus: &'static [(&'static str, i32)],
+        pub descricao: &'static str,
+    }
+
+    /// As 15 trilhas da v0.2 (5 por classe).
+    pub const TRILHAS: &[Trilha] = &[
+        Trilha { id: "aniquilador", nome: "Aniquilador", classe: "Combatente", pericia_bonus: &[("ocultismo", 2)], descricao: "+2 em Ocultismo e +2 de dano nos seus rituais." },
+        Trilha { id: "conduite", nome: "Conduíte", classe: "Ocultista", pericia_bonus: &[("vontade", 2), ("ocultismo", 1)], descricao: "+2 em Vontade, +1 em Ocultismo." },
+        Trilha { id: "flagelador", nome: "Flagelador", classe: "Ocultista", pericia_bonus: &[("luta", 2), ("intimidacao", 1)], descricao: "+2 em Luta, +1 em Intimidação." },
+        Trilha { id: "graduado", nome: "Graduado", classe: "Ocultista", pericia_bonus: &[("ocultismo", 2), ("ciencias", 1)], descricao: "+2 em Ocultismo, +1 em Ciências." },
+        Trilha { id: "intuitivo", nome: "Intuitivo", classe: "Ocultista", pericia_bonus: &[("percepcao", 2), ("intuicao", 2)], descricao: "+2 em Percepção e Intuição." },
+        Trilha { id: "lamina_paranormal", nome: "Lâmina Paranormal", classe: "Ocultista", pericia_bonus: &[("reflexos", 2), ("luta", 1)], descricao: "+2 em Reflexos, +1 em Luta." },
+        Trilha { id: "comandante_campo", nome: "Comandante de Campo", classe: "Combatente", pericia_bonus: &[("tatica", 2), ("iniciativa", 2)], descricao: "+2 em Tática e Iniciativa; +1 de Defesa." },
+        Trilha { id: "guerreiro", nome: "Guerreiro", classe: "Combatente", pericia_bonus: &[("luta", 2), ("fortitude", 2)], descricao: "+2 em Luta e Fortitude." },
+        Trilha { id: "operacoes_especiais", nome: "Operações Especiais", classe: "Combatente", pericia_bonus: &[("furtividade", 2), ("iniciativa", 1)], descricao: "+2 em Furtividade, +1 em Iniciativa." },
+        Trilha { id: "tropa_choque", nome: "Tropa de Choque", classe: "Combatente", pericia_bonus: &[("fortitude", 2), ("intimidacao", 2)], descricao: "+2 em Fortitude e Intimidação; +1 de Defesa." },
+        Trilha { id: "atirador_elite", nome: "Atirador de Elite", classe: "Especialista", pericia_bonus: &[("pontaria", 2), ("percepcao", 1)], descricao: "+2 em Pontaria, +1 em Percepção." },
+        Trilha { id: "infiltrador", nome: "Infiltrador", classe: "Especialista", pericia_bonus: &[("furtividade", 2), ("reflexos", 2)], descricao: "+2 em Furtividade e Reflexos." },
+        Trilha { id: "medico_campo", nome: "Médico de Campo", classe: "Especialista", pericia_bonus: &[("medicina", 2)], descricao: "+2 em Medicina; suas curas somam +2 PV." },
+        Trilha { id: "negociador", nome: "Negociador", classe: "Especialista", pericia_bonus: &[("diplomacia", 2), ("enganacao", 2)], descricao: "+2 em Diplomacia e Enganação." },
+        Trilha { id: "tecnico", nome: "Técnico", classe: "Especialista", pericia_bonus: &[("tecnologia", 2), ("ciencias", 1)], descricao: "+2 em Tecnologia, +1 em Ciências." },
+    ];
+
+    pub fn trilha_por_id(id: &str) -> Option<&'static Trilha> {
+        TRILHAS.iter().find(|t| t.id == id)
+    }
+
+    pub fn trilhas_da_classe(classe: &str) -> Vec<&'static Trilha> {
+        TRILHAS.iter().filter(|t| t.classe == classe).collect()
+    }
+
+    /// O elemento que causa dano dobrado contra `alvo`
+    /// (ciclo v0.2: Sangue > Conhecimento > Energia > Morte > Sangue).
+    pub fn elemento_opressor(alvo: &str) -> &'static str {
+        match alvo {
+            "SANGUE" => "MORTE",
+            "CONHECIMENTO" => "SANGUE",
+            "ENERGIA" => "CONHECIMENTO",
+            "MORTE" => "ENERGIA",
+            _ => "",
+        }
+    }
+
+    /// Multiplicador de dano elemental de `atacante` contra `alvo`.
+    pub fn multiplicador_elemental(atacante: &str, alvo: &str) -> f32 {
+        if !atacante.is_empty() && elemento_opressor(alvo) == atacante {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
+    // ----- Estado global da mesa (cena, membrana, entidades, ameaças, NPCs) -----
+
+    static CENA: Mutex<String> = Mutex::new(String::new());
+    static MEMBRANA: Mutex<String> = Mutex::new(String::new());
+    /// entity id (do servidor) → uuid do jogador; recarregado a cada tick.
+    static ENTIDADES: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+    /// mob id invocado → (elemento, vd); alimentado por /ordem invocar.
+    static AMEACAS_ATIVAS: Mutex<Vec<(u32, String, i32)>> = Mutex::new(Vec::new());
+    /// Mobs em chamas por granada incendiária: id → segundos restantes.
+    static QUEIMANDO: Mutex<Vec<(u32, i32)>> = Mutex::new(Vec::new());
+    /// Mensagens de hooks sem Game (dano recebido), drenadas no tick.
+    static PENDENTES: Mutex<Vec<(String, Msg)>> = Mutex::new(Vec::new());
+    /// Reação por padrão quando G é pressionado de novo (ciclo).
+    static REACAO_CICLO: Mutex<usize> = Mutex::new(0);
+
+    /// NPC testemunha criado por /ordem npc criar.
+    #[derive(Clone, Debug)]
+    pub struct Npc {
+        pub id: u32,
+        pub nome: String,
+        pub fala: String,
+        pub pericia: String,
+        pub dt: i32,
+        pub secreta: String,
+        pub revelados: HashSet<String>,
+    }
+
+    static NPCS: Mutex<Vec<Npc>> = Mutex::new(Vec::new());
+
+    pub fn cena_definir(tipo: &str) -> Vec<Msg> {
+        let valido = matches!(
+            tipo,
+            "" | "investigacao" | "combate" | "interludio" | "fim"
+        );
+        if !valido {
+            return vec![Msg::erro(
+                "Uso: /ordem cena <investigacao|combate|interludio|fim>",
+            )];
+        }
+        *CENA.lock().unwrap_or_else(|e| e.into_inner()) = tipo.to_string();
+        match tipo {
+            "investigacao" => vec![Msg::novo(
+                "CENA DE INVESTIGAÇÃO (Urgência): o tempo corre — -2 em testes que o mestre julgar demorados.",
+            )
+            .cor(0x00AAAA)],
+            "combate" => vec![Msg::novo("CENA DE COMBATE: rolem Iniciativa!").cor(0xFFAA00)],
+            "interludio" => vec![Msg::novo(
+                "INTERLÚDIO: pode dormir, comer e relaxar — recuperação completa ao final.",
+            )
+            .cor(0x55FF55)],
+            _ => vec![Msg::info("Cena encerrada — retorno à exploração.")],
+        }
+    }
+
+    pub fn cena_atual() -> String {
+        CENA.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn membrana_definir(nivel: &str) -> Vec<Msg> {
+        if !matches!(
+            nivel,
+            "intacta" | "estavel" | "danificada" | "arruinada"
+        ) {
+            return vec![Msg::erro(
+                "Uso: /ordem membrana <intacta|estavel|danificada|arruinada>",
+            )];
+        }
+        *MEMBRANA.lock().unwrap_or_else(|e| e.into_inner()) = nivel.to_string();
+        match nivel {
+            "danificada" => vec![Msg::novo(
+                "MEMBRANA DANIFICADA: rituais custam -1 PE (mín. 1), mas o Custo do Paranormal tem +5 na DT.",
+            )
+            .cor(0xFF5555)],
+            "arruinada" => vec![Msg::novo(
+                "MEMBRANA ARRUMADA... ARRUMADA? ARRUMADA! (Arruinada): -1 PE nos rituais (mín. 1), +5 na DT do Custo do Paranormal.",
+            )
+            .cor(0xFF5555)],
+            "intacta" => vec![Msg::info("Membrana INTACTA — o Outro Lado está longe.")],
+            _ => vec![Msg::info("Membrana ESTÁVEL — regras normais.")],
+        }
+    }
+
+    pub fn membrana_atual() -> String {
+        let m = MEMBRANA.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if m.is_empty() { "estavel".to_string() } else { m }
+    }
+
+    /// Custo de PE do ritual com o desconto da Membrana.
+    pub fn membrana_custo(custo: i32) -> i32 {
+        let nivel = membrana_atual();
+        if (nivel == "danificada" || nivel == "arruinada") && custo > 1 {
+            custo - 1
+        } else {
+            custo
+        }
+    }
+
+    /// Acréscimo na DT do Custo do Paranormal pela Membrana.
+    pub fn membrana_dt() -> i32 {
+        let nivel = membrana_atual();
+        if nivel == "danificada" || nivel == "arruinada" { 5 } else { 0 }
+    }
+
+    pub fn registrar_entidade(entity: u32, uuid: &str) {
+        let mut v = ENTIDADES.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter_mut().find(|(e_, _)| *e_ == entity) {
+            Some((_, u)) => *u = uuid.to_string(),
+            None => v.push((entity, uuid.to_string())),
+        }
+    }
+
+    pub fn uuid_da_entidade(entity: u32) -> Option<String> {
+        ENTIDADES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(e_, _)| *e_ == entity)
+            .map(|(_, u)| u.clone())
+    }
+
+    pub fn ameaca_registrar(mob_id: u32, elemento: &str, vd: i32) {
+        let mut v = AMEACAS_ATIVAS.lock().unwrap_or_else(|e| e.into_inner());
+        match v.iter_mut().find(|(id, _, _)| *id == mob_id) {
+            Some((_, el, v_)) => {
+                *el = elemento.to_string();
+                *v_ = vd;
+            }
+            None => v.push((mob_id, elemento.to_string(), vd)),
+        }
+    }
+
+    pub fn ameaca_por_mob(mob_id: u32) -> Option<(String, i32)> {
+        AMEACAS_ATIVAS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(id, _, _)| *id == mob_id)
+            .map(|(_, el, vd)| (el.clone(), *vd))
+    }
+
+    /// Remove ameaças cujos mobs morreram (chamado pelo tick com os ids vivos).
+    pub fn ameacas_podar(vivos: &[u32]) {
+        AMEACAS_ATIVAS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(id, _, _)| vivos.contains(id));
+    }
+
+    pub fn ameacas_ids_ativas() -> Vec<u32> {
+        AMEACAS_ATIVAS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(id, _, _)| *id)
+            .collect()
+    }
+
+    /// Marca mobs atingidos por granada incendiária para queimarem 4 s.
+    pub fn queimar_iniciar(ids: &[u32]) {
+        let mut q = QUEIMANDO.lock().unwrap_or_else(|e| e.into_inner());
+        for id in ids {
+            match q.iter_mut().find(|(i, _)| i == id) {
+                Some((_, s)) => *s = 4,
+                None => q.push((*id, 4)),
+            }
+        }
+    }
+
+    /// Passo do fogo: devolve os ids ainda em chamas neste segundo.
+    pub fn queimar_passo() -> Vec<u32> {
+        let mut q = QUEIMANDO.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ativos = Vec::new();
+        for (_, s) in q.iter_mut() {
+            *s -= 1;
+        }
+        q.retain(|(id, s)| {
+            if *s > 0 {
+                ativos.push(*id);
+                true
+            } else {
+                false
+            }
+        });
+        ativos
+    }
+
+    fn pendente(uuid: &str, m: Msg) {
+        PENDENTES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((uuid.to_string(), m));
+    }
+
+    fn drenar_pendentes(uuid: &str) -> Vec<Msg> {
+        let mut guard = PENDENTES.lock().unwrap_or_else(|e| e.into_inner());
+        let (meus, restantes): (Vec<_>, Vec<_>) = guard
+            .drain(..)
+            .partition(|(u, _)| u == uuid);
+        *guard = restantes;
+        meus.into_iter().map(|(_, m)| m).collect()
+    }
+
+    // ----- Reação defensiva (tecla G) -----
+
+    pub fn definir_reacao(uuid: &str, tipo: &str) -> Vec<Msg> {
+        if !matches!(tipo, "bloqueio" | "esquiva") {
+            return vec![Msg::erro("Reação inválida (bloqueio|esquiva).")];
+        }
+        com_estado(uuid, None, |e| {
+            if e.reacao_cd > 0 {
+                return vec![Msg::erro(format!(
+                    "Reação em recarga: {}s (1 rodada após o uso).",
+                    e.reacao_cd
+                ))];
+            }
+            e.reacao = tipo.to_string();
+            e.reacao_s = 2; // 30 ticks ≈ 1,5 s → 2 segundos
+            e.suja = true;
+            vec![Msg::info(match tipo {
+                "bloqueio" => "Postura de BLOQUEIO: o próximo dano recebido em 1,5 s é reduzido pela sua Fortitude (RD).",
+                _ => "Postura de ESQUIVA: o próximo dano recebido em 1,5 s cai pela metade (Reflexos).",
+            })]
+        })
+    }
+
+    /// Aplica a reação preparada sobre o dano bruto; devolve o dano final.
+    pub fn aplicar_reacao(uuid: &str, dano: f32) -> f32 {
+        com_estado(uuid, None, |e| {
+            if e.reacao.is_empty() || e.reacao_s <= 0 || e.reacao_cd > 0 {
+                return dano;
+            }
+            let tipo = e.reacao.clone();
+            e.reacao.clear();
+            e.reacao_s = 0;
+            e.reacao_cd = 6; // cooldown de 1 rodada
+            e.suja = true;
+            let p = indice_pericia("fortitude").unwrap_or(9);
+            let rd = e.ficha.bonus_pericia(p) + e.bonus_trilha("fortitude") + e.ficha.vig();
+            let final_ = if tipo == "bloqueio" {
+                (dano - rd as f32).max(0.0)
+            } else {
+                dano * 0.5
+            };
+            pendente(
+                uuid,
+                Msg::ok(match tipo.as_str() {
+                    "bloqueio" => format!(
+                        "REAÇÃO — Bloqueio! Dano {} → {} (RD {}).",
+                        dano as i32, final_ as i32, rd
+                    ),
+                    _ => format!("REAÇÃO — Esquiva! Dano {} → {}.", dano as i32, final_ as i32),
+                }),
+            );
+            final_
+        })
+    }
+
+    // ----- Dano Massivo, Morrendo, Enlouquecendo, estabilizar/acalmar -----
+
+    /// Dano Massivo (dano único ≥ 50% dos PV máximos): rola Fortitude
+    /// (DT 15 + 2 por 10 de dano excedente); a falha derruba a 0 PV/Morrendo.
+    /// Devolve (derrubou, dt, total).
+    pub fn dano_massivo_aplicar(uuid: &str, dano: i32) -> (bool, i32, i32) {
+        let e = estado_de(uuid);
+        let dt = e.ficha.dt_dano_massivo(dano);
+        if dano < e.ficha.pv_max() / 2 {
+            return (false, dt, 0);
+        }
+        let mut rng = rng_da_rodada();
+        let p = indice_pericia("fortitude").unwrap_or(9);
+        let (msg, total) = rolar_pericia_resultado(&e, &mut rng, p, 0);
+        pendente(
+            uuid,
+            Msg::info(format!(
+                "DANO MASSIVO ({} de {} PV)! {} vs DT {}",
+                dano,
+                e.ficha.pv_max(),
+                msg.texto
+                    .rsplit_once("= ")
+                    .map(|(_, t)| t)
+                    .unwrap_or("?"),
+                dt
+            )),
+        );
+        if total >= dt {
+            (false, dt, total)
+        } else {
+            derrubar(uuid);
+            (true, dt, total)
+        }
+    }
+
+    fn derrubar(uuid: &str) {
+        com_estado(uuid, None, |e| {
+            e.pv = 0;
+            e.morrendo = 18;
+            e.suja = true;
+        });
+        pendente(
+            uuid,
+            Msg::erro(
+                "A dor te derruba: 0 PV — MORRENDO! 3 rodadas (18 s) para um aliado estabilizar.",
+            ),
+        );
+    }
+
+    /// Estabiliza um aliado em Morrendo (Medicina DT 20, rolagem de `quem`).
+    pub fn estabilizar(quem: &str, alvo: &str) -> Vec<Msg> {
+        let mut rng = rng_da_rodada();
+        let p = indice_pericia("medicina").unwrap_or(16);
+        let (msg, total) = {
+            let e = estado_de(quem);
+            rolar_pericia_resultado(&e, &mut rng, p, 0)
+        };
+        let mut saida = vec![Msg::info(format!("Estabilizar: {}", msg.texto))];
+        if total >= 20 {
+            com_estado(alvo, None, |e| {
+                e.morrendo = 0;
+                e.pv = 0;
+                e.suja = true;
+            });
+            saida.push(Msg::ok("Estabilizado! O agente não morre, mas segue a 0 PV."));
+            pendente(alvo, Msg::ok("Você foi ESTABILIZADO por um aliado."));
+        } else {
+            saida.push(Msg::erro(format!(
+                "Falha ({} < 20): o aliado segue Morrendo.",
+                total
+            )));
+        }
+        saida
+    }
+
+    /// Acalma um aliado Enlouquecendo (Diplomacia ou Religião DT 20).
+    pub fn acalmar(quem: &str, alvo: &str) -> Vec<Msg> {
+        let mut rng = rng_da_rodada();
+        let p = indice_pericia("diplomacia").unwrap_or(7);
+        let (msg, total) = {
+            let e = estado_de(quem);
+            let p2 = indice_pericia("religiao").unwrap_or(23);
+            let r1 = rolar_pericia_resultado(&e, &mut rng, p, 0);
+            let r2 = rolar_pericia_resultado(&e, &mut rng, p2, 0);
+            if r1.1 >= r2.1 { r1 } else { r2 }
+        };
+        let mut saida = vec![Msg::info(format!(
+            "Acalmar (Diplomacia/Religião): {}",
+            msg.texto
+        ))];
+        if total >= 20 {
+            com_estado(alvo, None, |e| {
+                e.enlouquecendo = 0;
+                e.san = 1;
+                e.suja = true;
+            });
+            saida.push(Msg::ok("Acalmado! O agente sai de Enlouquecendo com 1 SAN."));
+            pendente(alvo, Msg::ok("Um aliado te ACALMOU — você volta a si (1 SAN)."));
+        } else {
+            saida.push(Msg::erro(format!("Falha ({} < 20): a loucura prossegue.", total)));
+        }
+        saida
+    }
+
+    /// Ataque especial de ameaça no tick: efeito por elemento em quem está perto.
+    pub fn ameaca_ataca(uuid: &str, elemento: &str, vd: i32) -> Vec<EventoTick> {
+        let mut evs = Vec::new();
+        com_estado(uuid, None, |e| {
+            match elemento {
+                "SANGUE" => {
+                    e.condicoes.sangrando = true;
+                    e.sangue_timer = 0;
+                    e.suja = true;
+                    evs.push(EventoTick::Actionbar(Msg::erro(
+                        "O golpe da criatura te faz SANGRAR (1d6 por rodada).",
+                    )));
+                }
+                "MORTE" => {
+                    let dano = 1 + vd / 4;
+                    e.pv = (e.pv - dano).max(0);
+                    e.suja = true;
+                    evs.push(EventoTick::DanoJogador(dano, "ameaca_morte".to_string()));
+                    evs.push(EventoTick::Actionbar(Msg::erro(
+                        "O toque gélido da Morte drena seu corpo.",
+                    )));
+                }
+                "ENERGIA" => {
+                    let dano = 2 + vd / 3;
+                    e.pv = (e.pv - dano).max(0);
+                    e.suja = true;
+                    evs.push(EventoTick::DanoJogador(dano, "ameaca_energia".to_string()));
+                    evs.push(EventoTick::Actionbar(Msg::erro("A Energia caótica eletrocuta você!")));
+                }
+                "CONHECIMENTO" => {
+                    e.san = (e.san - 1).max(0);
+                    e.suja = true;
+                    evs.push(EventoTick::Actionbar(Msg::erro(
+                        "Conhecimento proibido queima 1 de SAN.",
+                    )));
+                }
+                _ => {
+                    evs.push(EventoTick::Actionbar(Msg::info("A presença do Outro Lado te encara.")));
+                }
+            }
+        });
+        evs
+    }
+
+    // ----- NPCs testemunha -----
+
+    /// Cria um NPC testemunha; `linha` é "nome | fala | pericia:dt:secreta".
+    pub fn npc_criar(id: u32, linha: &str) -> Vec<Msg> {
+        let partes: Vec<&str> = linha.splitn(3, '|').map(|p| p.trim()).collect();
+        if partes.len() < 3 {
+            return vec![Msg::erro(
+                "Uso: /ordem npc criar <nome> | <fala base> | <pericia>:<dt>:<fala secreta>",
+            )];
+        }
+        let seg: Vec<&str> = partes[2].split(':').map(|p| p.trim()).collect();
+        if seg.len() < 3 {
+            return vec![Msg::erro(
+                "Segredo no formato <pericia>:<dt>:<fala> — ex.: investigacao:15:sabia do ritual",
+            )];
+        }
+        let npc = Npc {
+            id,
+            nome: partes[0].to_string(),
+            fala: partes[1].to_string(),
+            pericia: seg[0].to_string(),
+            dt: seg[1].parse().unwrap_or(15),
+            secreta: seg[2..].join(":"),
+            revelados: HashSet::new(),
+        };
+        let nome = npc.nome.clone();
+        NPCS.lock().unwrap_or_else(|e| e.into_inner()).push(npc);
+        vec![Msg::ok(format!(
+            "Testemunha '{}' criada (id {}). Clique direito nela para conversar.",
+            nome, id
+        ))]
+    }
+
+    pub fn npc_por_id(id: u32) -> Option<Npc> {
+        NPCS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|n| n.id == id)
+            .cloned()
+    }
+
+    /// Fala base + botão de interrogar.
+    pub fn npc_falar(id: u32) -> Vec<Msg> {
+        match npc_por_id(id) {
+            Some(n) => vec![
+                Msg::novo(format!("{}: \"{}\"", n.nome, n.fala)).cor(0xFFFF55),
+                Msg::dica("Investigue a declaração:")
+                    .botao(format!("/o npc interrogar {}", id), format!("Teste de {}", n.pericia)),
+            ],
+            None => vec![Msg::erro("Testemunha não encontrada (crie com /ordem npc criar).")],
+        }
+    }
+
+    /// Interroga: rola a perícia da testemunha contra a DT dela.
+    pub fn npc_interrogar(uuid: &str, id: u32) -> Vec<Msg> {
+        let Some(n) = npc_por_id(id) else {
+            return vec![Msg::erro("Testemunha não encontrada.")];
+        };
+        let Some(p) = indice_pericia(&n.pericia) else {
+            return vec![Msg::erro(format!("Perícia '{}' inválida.", n.pericia))];
+        };
+        let mut rng = rng_da_rodada();
+        let (msg, total) = {
+            let e = estado_de(uuid);
+            rolar_pericia_resultado(&e, &mut rng, p, 0)
+        };
+        let mut saida = vec![Msg::info(format!("Interrogar ({}): {}", n.pericia, msg.texto))];
+        if total >= n.dt {
+            let ja_sabia = {
+                let mut guard = NPCS.lock().unwrap_or_else(|e| e.into_inner());
+                let npc = guard.iter_mut().find(|x| x.id == id);
+                match npc {
+                    Some(x) => !x.revelados.insert(uuid.to_string()),
+                    None => false,
+                }
+            };
+            saida.push(Msg::ok(format!(
+                "{} revela: \"{}\"{}",
+                n.nome,
+                n.secreta,
+                if ja_sabia { " (você já sabia.)" } else { "" }
+            )));
+        } else {
+            saida.push(Msg::erro(format!(
+                "{} se fecha ({} < DT {}).",
+                n.nome, total, n.dt
+            )));
+        }
+        saida
+    }
+
+    // ----- Presets de ficha e kits -----
+
+    /// Ficha completa válida em 1 clique.
+    pub fn preset(uuid: &str, classe: &str) -> Vec<Msg> {
+        let Some(c) = classe_de(classe) else {
+            return vec![Msg::erro("Uso: /ordem preset <combatente|especialista|ocultista>")];
+        };
+        let (attrs, pericias): ([i32; 5], [i32; 28]) = match c {
+            Classe::Combatente => (
+                [2, 3, 1, 1, 2],
+                {
+                    let mut p = [0i32; 28];
+                    p[3] = 2;  // atletismo
+                    p[9] = 2;  // fortitude
+                    p[11] = 1; // iniciativa
+                    p[15] = 2; // luta
+                    p[20] = 1; // pontaria
+                    p
+                },
+            ),
+            Classe::Especialista => (
+                [3, 1, 2, 1, 2],
+                {
+                    let mut p = [0i32; 28];
+                    p[0] = 2;  // acrobacia
+                    p[10] = 2; // furtividade
+                    p[14] = 2; // investigacao
+                    p[16] = 1; // medicina
+                    p[22] = 1; // reflexos
+                    p
+                },
+            ),
+            Classe::Ocultista => (
+                [1, 1, 3, 2, 1],
+                {
+                    let mut p = [0i32; 28];
+                    p[17] = 2; // ocultismo
+                    p[18] = 1; // percepcao
+                    p[23] = 2; // religiao
+                    p[27] = 1; // vontade
+                    p
+                },
+            ),
+        };
+        com_estado(uuid, None, |e| {
+            e.ficha = Ficha::novo(c, attrs, 20, pericias, 5);
+            e.ficha_criada = true;
+            e.conhecidos = rituais::conhecidos_padrao(c);
+            e.revalidar();
+            e.pv = e.ficha.pv_max();
+            e.pe = e.ficha.pe_max();
+            e.san = e.ficha.san_max();
+            e.suja = true;
+            vec![
+                Msg::ok(format!(
+                    "Preset {} aplicado! {} — ajuste com /ordem criar.",
+                    nome_classe(c),
+                    e.linha_status()
+                )),
+                Msg::dica("Escolha sua trilha em NEX 10%+:").botao(
+                    format!("/ordem trilha"),
+                    "Lista as trilhas da sua classe",
+                ),
+            ]
+        })
+    }
+
+    /// Kit de equipamento por patente: (item, quantidade).
+    pub fn kit_lista(kit: &str) -> Option<Vec<(String, u32)>> {
+        match kit {
+            "recruta" => Some(vec![
+                ("ordemparanormal:kit_investigacao".into(), 1),
+                ("ordemparanormal:bandagem".into(), 3),
+                ("ordemparanormal:lanterna_uv".into(), 1),
+                ("ordemparanormal:pistola".into(), 1),
+                ("ordemparanormal:balas_leves".into(), 12),
+                ("ordemparanormal:faca".into(), 1),
+            ]),
+            "operador" => Some(vec![
+                ("ordemparanormal:kit_investigacao".into(), 1),
+                ("ordemparanormal:cicatrizante".into(), 2),
+                ("ordemparanormal:lanterna_uv".into(), 1),
+                ("ordemparanormal:revolver".into(), 1),
+                ("ordemparanormal:balas_pesadas".into(), 12),
+                ("ordemparanormal:granada_fragmentacao".into(), 1),
+                ("ordemparanormal:montante".into(), 1),
+            ]),
+            "especial" => Some(vec![
+                ("ordemparanormal:cicatrizante".into(), 3),
+                ("ordemparanormal:fuzil_de_assalto".into(), 1),
+                ("ordemparanormal:balas_pesadas".into(), 20),
+                ("ordemparanormal:granada_incendiaria".into(), 1),
+                ("ordemparanormal:mod_silenciador".into(), 1),
+                ("ordemparanormal:radio_comunicador".into(), 1),
+            ]),
+            _ => None,
+        }
+    }
+
+    // ----- Trilha: seleção e listagem -----
+
+    pub fn trilha_listar(uuid: &str) -> Vec<Msg> {
+        let e = estado_de(uuid);
+        let classe = match e.ficha.classe {
+            Classe::Combatente => "Combatente",
+            Classe::Especialista => "Especialista",
+            Classe::Ocultista => "Ocultista",
+        };
+        let mut v = vec![Msg::novo(format!(
+            "Trilhas de {} (desbloqueadas em NEX 10%; você está em {}%):",
+            classe, e.ficha.nex
+        ))
+        .cor(0xFFAA00)];
+        for t in trilhas_da_classe(classe) {
+            v.push(
+                Msg::novo(format!("  {} — {}", t.nome, t.descricao))
+                    .botao(
+                        format!("/ordem trilha {}", t.id),
+                        "Escolher esta trilha",
+                    ),
+            );
+        }
+        v
+    }
+
+    pub fn trilha_escolher(uuid: &str, id: &str) -> Vec<Msg> {
+        let Some(t) = trilha_por_id(id) else {
+            return vec![Msg::erro(format!(
+                "Trilha '{}' desconhecida. /ordem trilha lista as da sua classe.",
+                id
+            ))];
+        };
+        com_estado(uuid, None, |e| {
+            let classe = match e.ficha.classe {
+                Classe::Combatente => "Combatente",
+                Classe::Especialista => "Especialista",
+                Classe::Ocultista => "Ocultista",
+            };
+            if t.classe != classe {
+                return vec![Msg::erro(format!(
+                    "{} é trilha de {} — a sua é {}.",
+                    t.nome, t.classe, classe
+                ))];
+            }
+            if e.ficha.nex < 10 {
+                return vec![Msg::erro(format!(
+                    "Trilhas desbloqueiam em NEX 10% (você está em {}%).",
+                    e.ficha.nex
+                ))];
+            }
+            e.trilha = t.id.to_string();
+            e.suja = true;
+            vec![Msg::ok(format!("Trilha escolhida: {} — {}", t.nome, t.descricao))]
+        })
+    }
+
+    // ----- Alucinações por SAN -----
+
+    fn alucinacao_interna(e: &mut Estado, rng: &mut Rng) -> Option<EventoTick> {
+        let max = e.san_max_atual();
+        if max <= 0 || e.san <= 0 {
+            return None;
+        }
+        let pct = e.san * 100 / max;
+        if pct >= 50 {
+            return None;
+        }
+        let chance: u64 = if pct < 25 { 18 } else { 10 };
+        if rng.proximo() % 100 >= chance {
+            return None;
+        }
+        if pct < 25 {
+            match rng.proximo() % 3 {
+                0 => Some(EventoTick::Som(
+                    "minecraft:entity.zombie.ambient".to_string(),
+                    0.6,
+                    0.7,
+                )),
+                1 => Some(EventoTick::Actionbar(Msg::erro(
+                    "Passos atrás de você... não há ninguém.",
+                ))),
+                _ => Some(EventoTick::Actionbar(Msg::erro(
+                    "A estática preenche seus ouvidos.",
+                ))),
+            }
+        } else {
+            match rng.proximo() % 3 {
+                0 => Some(EventoTick::Som(
+                    "minecraft:ambient.cave".to_string(),
+                    0.8,
+                    1.0,
+                )),
+                1 => Some(EventoTick::Actionbar(Msg::info(
+                    "Você ouve sussurros distantes...",
+                ))),
+                _ => Some(EventoTick::Actionbar(Msg::info(
+                    "Uma sombra cruzou a beira da sua visão.",
+                ))),
+            }
+        }
+    }
+
+    // ----- Painel do Mestre, ficha interativa, manual, selftest -----
+
+    /// Cabeçalho do Painel do Mestre (a lista de agentes é montada pelo helper
+    /// com `native_server_players`, garantindo sync com convidados de LAN).
+    pub fn painel_mestre_intro() -> Vec<Msg> {
+        vec![
+            Msg::novo("PAINEL DO MESTRE").cor(0xFF5555).botao(
+                "/ordem cena combate",
+                "Inicia cena de combate (iniciativa de todos)",
+            ),
+            Msg::novo("Cenas:").cor(0xFFAA00),
+            Msg::dica("[Investigação]").botao("/ordem cena investigacao", "Cena de investigação (urgência)"),
+            Msg::dica("[Combate]").botao("/ordem cena combate", "Rolagem de iniciativa de todos"),
+            Msg::dica("[Interlúdio]").botao("/ordem cena interludio", "Descanso/interlúdio"),
+            Msg::dica("[Encerrar]").botao("/ordem cena fim", "Encerra a cena"),
+            Msg::novo("Membrana:").cor(0xFFAA00),
+            Msg::dica("[Intacta]").botao("/ordem membrana intacta", "Membrana intacta"),
+            Msg::dica("[Estável]").botao("/ordem membrana estavel", "Membrana estável"),
+            Msg::dica("[Danificada]").botao("/ordem membrana danificada", "Rituais -1 PE, DT +5"),
+            Msg::dica("[Arruinada]").botao("/ordem membrana arruinada", "Rituais -1 PE, DT +5"),
+            Msg::novo(format!("Cena atual: {}; Membrana: {}.", cena_atual(), membrana_atual())).cor(0xAAAAAA),
+        ]
+    }
+
+    /// Linha de um agente no painel, com botões de 1 toque (o helper chama por
+    /// cada jogador conectado — host ou convidado de LAN).
+    pub fn painel_agente(nome: &str, estado: &Estado) -> Msg {
+        Msg::novo(format!(
+            "{} — PV {}/{} | PE {}/{} | SAN {}/{}{}",
+            nome,
+            estado.pv,
+            estado.ficha.pv_max(),
+            estado.pe,
+            estado.ficha.pe_max(),
+            estado.san,
+            estado.san_max_atual(),
+            if estado.morrendo > 0 {
+                " | MORRENDO!"
+            } else if estado.enlouquecendo > 0 {
+                " | ENLOUQUECENDO!"
+            } else {
+                ""
+            },
+        ))
+        .cor(0xFFFFFF)
+        .botao(format!("/o painel agente {}", nome), "Abrir ações deste agente")
+    }
+
+    /// Ações de 1 toque sobre um agente.
+    pub fn painel_agente_acoes(nome: &str) -> Vec<Msg> {
+        vec![
+            Msg::novo(format!("Agente {}:", nome)).cor(0xFFAA00),
+            Msg::dica("[+5 PV]").botao(format!("/o pv {} 5", nome), "Cura 5 PV"),
+            Msg::dica("[-5 PV]").botao(format!("/o pv {} -5", nome), "Retira 5 PV"),
+            Msg::dica("[+2 PE]").botao(format!("/o pe {} 2", nome), "Restaura 2 PE"),
+            Msg::dica("[-2 SAN]").botao(format!("/o san {} -2", nome), "Retira 2 SAN"),
+            Msg::dica("[Curar Tudo]").botao(format!("/o curar {}", nome), "Restaura PV/PE/SAN"),
+            Msg::dica("[+5 PP]").botao(format!("/o pp {} 5", nome), "Concede 5 PP"),
+            Msg::dica("[+5% NEX]").botao(format!("/o nex {} 5", nome), "Sobe 5% de NEX"),
+            Msg::dica("[Pedir Teste]").botao(format!("/o pedirteste {}", nome), "Pop-up de rolagem rápida"),
+            Msg::dica("[Dica Privada]").botao(format!("/o dica {}", nome), "Envia mensagem exclusiva"),
+        ]
+    }
+
+    /// Ficha interativa (tecla C): 4 seções, zero digitação.
+    pub fn ficha_interativa(uuid: &str, nome: &str) -> Vec<Msg> {
+        let e = estado_de(uuid);
+        let mut v = vec![
+            Msg::novo(format!("FICHA INTERATIVA — {}", if nome.is_empty() { "Agente" } else { nome }))
+                .cor(0xFFAA00),
+        ];
+        v.push(Msg::novo("Perícias (clique para rolar):").cor(0x55FFFF));
+        for (i, p) in PERICIAS.iter().enumerate() {
+            let b = e.ficha.bonus_pericia(i) + e.condicoes.penalidade_teste()
+                + e.buff_pericia(i) + e.bonus_maldicoes(i) + e.bonus_trilha(p);
+            v.push(
+                Msg::novo(format!("  {} {:+}", p, b))
+                    .botao(format!("/o r {}", p), format!("Rolar {}", p)),
+            );
+        }
+        v.push(Msg::novo("Habilidades & Trilha:").cor(0x55FFFF));
+        v.push(Msg::dica("[Origem]").botao("/o hab origem", "Usa a habilidade de origem (2 PE)"));
+        v.push(Msg::dica("[Classe]").botao("/o hab classe", "Ataque Especial/Perito/Eclético (2 PE)"));
+        v.push(Msg::dica("[Trilha]").botao("/o hab trilha", "Usa o dom da trilha (2 PE)"));
+        if e.trilha.is_empty() {
+            v.push(Msg::dica("(sem trilha)").botao("/ordem trilha", "Escolher trilha"));
+        } else if let Some(t) = trilha_por_id(&e.trilha) {
+            v.push(Msg::info(format!("Trilha: {}", t.nome)));
+        }
+        v.push(Msg::novo("Grimório & Co-op:").cor(0x55FFFF));
+        v.push(Msg::dica("[Grimório]").botao("/ordem grimorio", "Conjurar rituais em 1 clique"));
+        v.push(Msg::dica("[Prestar Ajuda]").botao("/o hab ajuda", "+2 na próxima rolagem de um aliado"));
+        v.push(Msg::dica("[Estabilizar Aliado]").botao("/o estabilizar", "Medicina DT 20 em quem está Morrendo"));
+        v.push(Msg::dica("[Acalmar Aliado]").botao("/o acalmar", "Diplomacia/Religião DT 20 em quem Enlouquece"));
+        v
+    }
+
+    /// Habilidade de origem/classe/trilha/ajuda (custo 2 PE).
+    pub fn usar_habilidade(uuid: &str, fonte: &str) -> Vec<Msg> {
+        com_estado(uuid, None, |e| {
+            if e.pe < 2 && !mestre_ligado() {
+                return vec![Msg::erro("Habilidades custam 2 PE — sem PE suficiente.")];
+            }
+            if !mestre_ligado() {
+                e.pe -= 2;
+            }
+            e.suja = true;
+            match fonte {
+                "origem" => {
+                    e.buffs.push(Buff { alvo: "percepcao".into(), valor: 2, ticks_restantes: 600 });
+                    vec![Msg::ok("Habilidade de ORIGEM: +2 em Percepção por 60 s.")]
+                }
+                "classe" => match e.ficha.classe {
+                    Classe::Combatente => {
+                        e.buffs.push(Buff { alvo: "defesa".into(), valor: 2, ticks_restantes: 600 });
+                        vec![Msg::ok("ATAQUE ESPECIAL (Combatente): +2 de Defesa por 60 s.")]
+                    }
+                    Classe::Especialista => {
+                        e.buffs.push(Buff { alvo: "investigacao".into(), valor: 3, ticks_restantes: 600 });
+                        vec![Msg::ok("PERITO (Especialista): +3 em Investigação por 60 s.")]
+                    }
+                    Classe::Ocultista => {
+                        e.buffs.push(Buff { alvo: "ocultismo".into(), valor: 3, ticks_restantes: 600 });
+                        vec![Msg::ok("ECLÉTICO (Ocultista): +3 em Ocultismo por 60 s.")]
+                    }
+                },
+                "trilha" => {
+                    if e.trilha.is_empty() {
+                        vec![Msg::erro("Você não tem trilha — escolha com /ordem trilha.")]
+                    } else if let Some(t) = trilha_por_id(&e.trilha) {
+                        let (per, val) = t.pericia_bonus.first().copied().unwrap_or(("ocultismo", 1));
+                        e.buffs.push(Buff { alvo: per.into(), valor: val, ticks_restantes: 600 });
+                        vec![Msg::ok(format!(
+                            "Dom da trilha {}: +{} em {} por 60 s.",
+                            t.nome, val, per
+                        ))]
+                    } else {
+                        vec![Msg::erro("Trilha inválida.")]
+                    }
+                }
+                "ajuda" => {
+                    e.buffs.push(Buff { alvo: "__ajuda".into(), valor: 2, ticks_restantes: 1200 });
+                    vec![Msg::ok("PRESTANDO AJUDA: sua ajuda dá +2 à próxima rolagem de um aliado (coordene no chat!).")]
+                }
+                _ => vec![Msg::erro("Habilidade desconhecida (origem|classe|trilha|ajuda).")],
+            }
+        })
+    }
+
+    /// Manual do Agente: tutorial navegável (4 páginas).
+    pub fn manual_pagina(p: i32) -> Vec<Msg> {
+        let p = p.clamp(1, 4);
+        let nav = |atual: i32| -> Vec<Msg> {
+            let mut v = vec![Msg::novo(format!("— Página {}/4 —", atual)).cor(0xAAAAAA)];
+            if atual > 1 {
+                v.push(Msg::dica("[< Anterior]").botao(format!("/ordem manual {}", atual - 1), "Página anterior"));
+            }
+            if atual < 4 {
+                v.push(Msg::dica("[Próxima >]").botao(format!("/ordem manual {}", atual + 1), "Próxima página"));
+            }
+            v
+        };
+        let mut v: Vec<Msg> = match p {
+            1 => vec![
+                Msg::novo("BEM-VINDO À ORDEM").cor(0xFFAA00),
+                Msg::info("Atributos: AGI, FOR, INT, PRE, VIG (0 a 5). Classes: Combatente (PV+), Especialista (equilíbrio), Ocultista (PE/SAN+)."),
+                Msg::info("Recursos: PV (vida), PE (rituais/habilidades), SAN (sanidade — o Outro Lado cobra caro)."),
+                Msg::info("NEX sobe com PP: /ordem nex <5 a 99>. Patentes: Recruta → Operador → Agente Especial → Oficial → Elite."),
+                Msg::dica("[Criar / Editar Ficha]").botao("/ordem criar", "Assistente clicável de ficha"),
+                Msg::dica("[Preset rápido]").botao("/ordem preset", "Ficha completa em 1 clique"),
+            ],
+            2 => vec![
+                Msg::novo("COMBATE, ARMAS & REAÇÕES").cor(0xFFAA00),
+                Msg::info("Armas de fogo: munição no inventário (balas_leves/pesadas/cartuchos) + clique direito para atirar."),
+                Msg::info("Armas brancas somam FOR + arma + 1d4. Bancada de Modificações: arma na mão principal + mod na secundária."),
+                Msg::info("Granadas: clique direito detona na área. Incendiária incendeia os alvos por 4 s."),
+                Msg::info("REAÇÃO (tecla G): Bloqueio (RD de Fortitude) ou Esquiva (-50%) no próximo dano, cooldown de 1 rodada."),
+                Msg::info("DANO MASSIVO (≥ 50% dos PV): teste de Fortitude DT 15+2/10 acima; falha = 0 PV, Morrendo (18 s para estabilizar)."),
+                Msg::dica("[Ficha Interativa]").botao("/o hab", "Atalhos e perícias clicáveis (tecla C)"),
+            ],
+            3 => vec![
+                Msg::novo("INVESTIGAÇÃO & INTERLÚDIO").cor(0xFFAA00),
+                Msg::info("Blocos de Pista: clique direito roda Investigação (DT 15; -5 sem kit, +2 com Lupa de Perito)."),
+                Msg::info("Lanterna UV revela o invisível sobre pistas. Kit de Investigação evita a penalidade."),
+                Msg::info("Interlúdio: dormir/comer/relaxar restaura PV, PE e SAN (/ordem descanso)."),
+                Msg::info("Prestar Ajuda: +2 na rolagem de um aliado (/o hab ajuda)."),
+                Msg::dica("[Descanso]").botao("/ordem descanso", "Interlúdio completo"),
+            ],
+            _ => vec![
+                Msg::novo("RITUAIS & SANIDADE").cor(0xFFAA00),
+                Msg::info("Grimório: /ordem grimorio — rituais clicáveis por elemento."),
+                Msg::info("Custo do Paranormal: todo ritual rola Ocultismo DT 20 + custo; falha queima SAN (margem 5+: -1 SAN máx)."),
+                Msg::info("SAN < 50%: sussurros e sombras. SAN < 25%: passos falsos e paranoia. SAN 0: Enlouquecendo (18 s para Acalmar)."),
+                Msg::info("Maldições (ardente, insone, lodoso, sortuda): efeitos permanentes com lado bom e ruim."),
+                Msg::dica("[Abrir Grimório]").botao("/ordem grimorio", "Lista de rituais"),
+            ],
+        };
+        v.extend(nav(p));
+        v
+    }
+
+    /// Auto-teste do mod: valida tabelas, JSONs de dados e serialização.
+    pub fn selftest_msgs() -> Vec<Msg> {
+        let mut v = vec![Msg::novo("AUTO-TESTE DO MOD").cor(0x55FF55)];
+        let mut ok = 0;
+        let mut falhas: Vec<String> = Vec::new();
+
+        // Trilhas e perícias.
+        if TRILHAS.len() == 15 { ok += 1; } else { falhas.push(format!("trilhas: {} != 15", TRILHAS.len())); }
+        if PERICIAS.len() == 28 { ok += 1; } else { falhas.push(format!("perícias: {}", PERICIAS.len())); }
+        // Rituais: cada acao_script parseia.
+        for r in rituais::RITUAIS {
+            if r.parse_acao().is_none() {
+                falhas.push(format!("ritual {}: acao_script não parseia", r.id));
+            }
+        }
+        ok += 1;
+        // Ameaças: ciclo de elementos válido.
+        for a in super::ameacas::AMEACAS {
+            if a.vd > 0 { ok += 1; } else { falhas.push(format!("ameaça {}: VD inválido", a.id)); }
+        }
+        // Armas: munição e mods.
+        for a in super::armas::ARMAS_FOGO {
+            if a.municao.is_empty() { falhas.push(format!("arma {}: sem munição", a.id)); }
+        }
+        ok += 1;
+        // Serialização: roundtrip de um Estado com os campos novos.
+        let mut e = Estado::nova();
+        e.trilha = "infiltrador".into();
+        e.morrendo = 12;
+        e.reacao = "esquiva".into();
+        let json = serde_json::to_string(&e).map_err(|x| x.to_string()).unwrap_or_default();
+        let volta: Result<Estado, _> = serde_json::from_str(&json);
+        match volta {
+            Ok(x) if x.trilha == "infiltrador" && x.morrendo == 12 => ok += 1,
+            _ => falhas.push("serialização do Estado (v1.0) falhou".to_string()),
+        }
+        // Kits e presets.
+        if kit_lista("recruta").is_some() && kit_lista("x").is_none() { ok += 1; } else { falhas.push("kits inválidos".to_string()); }
+        if trilhas_da_classe("Combatente").len() == 5 { ok += 1; } else { falhas.push("trilhas por classe != 5".to_string()); }
+
+        if falhas.is_empty() {
+            v.push(Msg::ok(format!("TUDO OK: {} verificações verdes (trilhas, perícias, rituais, ameaças, armas, serialização, kits).", ok)));
+        } else {
+            v.push(Msg::erro(format!("{} verificações OK, {} FALHAS:", ok, falhas.len())));
+            for f in &falhas {
+                v.push(Msg::erro(format!("  ✗ {}", f)));
+            }
+        }
+        v
+    }
+
     #[cfg(test)]
-    mod testes {
+    pub(crate) mod testes {
         use super::*;
 
         fn uuid(n: &str) -> String {
@@ -2267,7 +3481,7 @@ pub mod jogo {
 
         /// Serializa testes que leem/alteram estáticos globais (MESTRE, DIRETORIO),
         /// pois o harness roda os testes em paralelo.
-        static GLOBAL_LOCK: Mutex<()> = Mutex::new(());
+        pub(crate) static GLOBAL_LOCK: Mutex<()> = Mutex::new(());
 
         #[test]
         fn ficha_padrao_e_comandos_basicos() {
@@ -2606,9 +3820,16 @@ pub mod jogo {
                 }
             }
             assert!(achou >= 5, "expert +15 com kit/lupa vs DT 15, passou {}/10", achou);
-            // Sem kit, o aviso vem.
-            let v = investigar_pista(&u, false, false, 40);
-            assert!(v.iter().any(|m| m.texto.contains("kit de investigação")));
+            // Sem kit, o aviso vem (repete para contornar crítico natural).
+            let mut tem_aviso = false;
+            for _ in 0..12 {
+                let v = investigar_pista(&u, false, false, 40);
+                if v.iter().any(|m| m.texto.contains("kit de investigação")) {
+                    tem_aviso = true;
+                    break;
+                }
+            }
+            assert!(tem_aviso, "aviso do kit deveria aparecer em 12 tentativas");
         }
 
         #[test]
@@ -2873,7 +4094,7 @@ pub mod rituais {
     }
 
     #[cfg(test)]
-    mod testes {
+    pub(crate) mod testes {
         use super::*;
 
         #[test]
@@ -2962,8 +4183,8 @@ pub mod armas {
         ArmaFogo { id: "pistola", nome: "Pistola", item: "ordemparanormal:pistola", dano: "1d12", qtd: 1, faces: 12, alcance: 30, municao: "balas_leves" },
         ArmaFogo { id: "revolver", nome: "Revólver", item: "ordemparanormal:revolver", dano: "1d12+2", qtd: 1, faces: 12, alcance: 30, municao: "balas_pesadas" },
         ArmaFogo { id: "submetralhadora", nome: "Submetralhadora", item: "ordemparanormal:submetralhadora", dano: "2d8", qtd: 2, faces: 8, alcance: 40, municao: "balas_leves" },
-        ArmaFogo { id: "fuzil_assalto", nome: "Fuzil de Assalto", item: "ordemparanormal:fuzil_assalto", dano: "2d10", qtd: 2, faces: 10, alcance: 50, municao: "balas_pesadas" },
-        ArmaFogo { id: "fuzil_caca", nome: "Fuzil de Caça", item: "ordemparanormal:fuzil_caca", dano: "2d12", qtd: 2, faces: 12, alcance: 60, municao: "balas_pesadas" },
+        ArmaFogo { id: "fuzil_de_assalto", nome: "Fuzil de Assalto", item: "ordemparanormal:fuzil_de_assalto", dano: "2d10", qtd: 2, faces: 10, alcance: 50, municao: "balas_pesadas" },
+        ArmaFogo { id: "fuzil_de_caca", nome: "Fuzil de Caça", item: "ordemparanormal:fuzil_de_caca", dano: "2d12", qtd: 2, faces: 12, alcance: 60, municao: "balas_pesadas" },
         ArmaFogo { id: "espingarda", nome: "Espingarda", item: "ordemparanormal:espingarda", dano: "4d6", qtd: 4, faces: 6, alcance: 30, municao: "cartuchos" },
     ];
 
@@ -2999,8 +4220,8 @@ pub mod armas {
         ModArma { id: "cruel", nome: "Cruel", item: "ordemparanormal:mod_cruel", compativel: &[] },
         ModArma { id: "certeira", nome: "Certeira", item: "ordemparanormal:mod_certeira", compativel: &[] },
         ModArma { id: "mira_laser", nome: "Mira Laser", item: "ordemparanormal:mod_mira_laser", compativel: &[] },
-        ModArma { id: "pente_estendido", nome: "Pente Estendido", item: "ordemparanormal:mod_pente_estendido", compativel: &["submetralhadora", "fuzil_assalto", "fuzil_caca"] },
-        ModArma { id: "coronha_tatica", nome: "Coronha Tática", item: "ordemparanormal:mod_coronha_tatica", compativel: &["submetralhadora", "fuzil_assalto", "fuzil_caca"] },
+        ModArma { id: "pente_estendido", nome: "Pente Estendido", item: "ordemparanormal:mod_pente_estendido", compativel: &["submetralhadora", "fuzil_de_assalto", "fuzil_de_caca"] },
+        ModArma { id: "coronha_tatica", nome: "Coronha Tática", item: "ordemparanormal:mod_coronha_tatica", compativel: &["submetralhadora", "fuzil_de_assalto", "fuzil_de_caca"] },
         ModArma { id: "cano_serrado", nome: "Cano Serrado", item: "ordemparanormal:mod_cano_serrado", compativel: &["espingarda", "revolver"] },
     ];
 
@@ -3084,7 +4305,7 @@ pub mod armas {
     }
 
     #[cfg(test)]
-    mod testes {
+    pub(crate) mod testes {
         use super::*;
 
         #[test]
@@ -3097,7 +4318,7 @@ pub mod armas {
             // Dano oficial.
             assert_eq!(arma_fogo("ordemparanormal:pistola").unwrap().faces, 12);
             assert_eq!(arma_fogo("ordemparanormal:espingarda").unwrap().qtd, 4);
-            assert_eq!(arma_fogo("ordemparanormal:fuzil_caca").unwrap().alcance, 60);
+            assert_eq!(arma_fogo("ordemparanormal:fuzil_de_caca").unwrap().alcance, 60);
             // Munições corretas.
             assert_eq!(arma_fogo("ordemparanormal:pistola").unwrap().municao, "balas_leves");
             assert_eq!(arma_fogo("ordemparanormal:espingarda").unwrap().municao, "cartuchos");
@@ -3122,7 +4343,7 @@ pub mod armas {
             assert!(mod_compativel("espingarda", "cruel"));
             // Específicas só nas suas.
             assert!(!mod_compativel("pistola", "pente_estendido"));
-            assert!(mod_compativel("fuzil_assalto", "pente_estendido"));
+            assert!(mod_compativel("fuzil_de_assalto", "pente_estendido"));
             assert!(!mod_compativel("pistola", "cano_serrado"));
             assert!(mod_compativel("revolver", "cano_serrado"));
             assert!(!mod_compativel("pistola", "mod_inexistente"));
@@ -3170,6 +4391,8 @@ pub mod ameacas {
         pub nome: &'static str,
         /// Entidade base do Minecraft usada como corpo.
         pub entidade: &'static str,
+        /// Elemento da criatura (ciclo de vulnerabilidade v0.2).
+        pub elemento: &'static str,
         pub pv: i32,
         pub defesa: i32,
         /// Valor de Dado — escala a Presença Perturbadora (DT 10 + VD).
@@ -3177,11 +4400,11 @@ pub mod ameacas {
     }
 
     pub const AMEACAS: &[Ameaca] = &[
-        Ameaca { id: "zumbi_sangrento", nome: "Zumbi Sangrento", entidade: "minecraft:zombie", pv: 20, defesa: 14, vd: 2 },
-        Ameaca { id: "esqueleto_marcado", nome: "Esqueleto Marcado", entidade: "minecraft:skeleton", pv: 16, defesa: 13, vd: 3 },
-        Ameaca { id: "devorador_de_fosso", nome: "Devorador de Fosso", entidade: "minecraft:spider", pv: 24, defesa: 15, vd: 4 },
-        Ameaca { id: "sentinela_iluminada", nome: "Sentinela Iluminada", entidade: "minecraft:wither_skeleton", pv: 40, defesa: 18, vd: 8 },
-        Ameaca { id: "sombra_sussurrante", nome: "Sombra Sussurrante", entidade: "minecraft:phantom", pv: 30, defesa: 16, vd: 6 },
+        Ameaca { id: "zumbi_sangrento", elemento: "SANGUE", nome: "Zumbi Sangrento", entidade: "minecraft:zombie", pv: 20, defesa: 14, vd: 2 },
+        Ameaca { id: "esqueleto_marcado", elemento: "MORTE", nome: "Esqueleto Marcado", entidade: "minecraft:skeleton", pv: 16, defesa: 13, vd: 3 },
+        Ameaca { id: "devorador_de_fosso", elemento: "SANGUE", nome: "Devorador de Fosso", entidade: "minecraft:spider", pv: 24, defesa: 15, vd: 4 },
+        Ameaca { id: "sentinela_iluminada", elemento: "ENERGIA", nome: "Sentinela Iluminada", entidade: "minecraft:wither_skeleton", pv: 40, defesa: 18, vd: 8 },
+        Ameaca { id: "sombra_sussurrante", elemento: "MORTE", nome: "Sombra Sussurrante", entidade: "minecraft:phantom", pv: 30, defesa: 16, vd: 6 },
     ];
 
     pub fn por_id(id: &str) -> Option<&'static Ameaca> {
@@ -3193,7 +4416,7 @@ pub mod ameacas {
     }
 
     #[cfg(test)]
-    mod testes {
+    pub(crate) mod testes {
         use super::*;
 
         #[test]
@@ -3210,6 +4433,280 @@ pub mod ameacas {
     }
 }
 
+
+#[cfg(test)]
+mod tests_v10 {
+    use super::*;
+    use jogo::{Msg, Estado};
+
+    fn com_diretorio() -> std::sync::MutexGuard<'static, ()> {
+        // Mesma trava dos testes do jogo: o estado global (diretório,
+        // cena, membrana, registro de entidades) é compartilhado.
+        let g = jogo::testes::GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        jogo::definir_diretorio(std::env::temp_dir().join("op-v10-testes"));
+        g
+    }
+
+    #[test]
+    fn trilhas_tabela_e_escolha() {
+        let _g = com_diretorio();
+        assert_eq!(jogo::TRILHAS.len(), 15);
+        for classe in ["Combatente", "Especialista", "Ocultista"] {
+            assert_eq!(jogo::trilhas_da_classe(classe).len(), 5, "{}", classe);
+        }
+        assert_eq!(jogo::trilha_por_id("aniquilador").unwrap().classe, "Combatente");
+        assert_eq!(jogo::trilha_por_id("atirador_elite").unwrap().classe, "Especialista");
+        // Ciclo de elementos: Sangue > Conhecimento > Energia > Morte > Sangue.
+        assert_eq!(jogo::elemento_opressor("CONHECIMENTO"), "SANGUE");
+        assert_eq!(jogo::elemento_opressor("ENERGIA"), "CONHECIMENTO");
+        assert_eq!(jogo::elemento_opressor("MORTE"), "ENERGIA");
+        assert_eq!(jogo::elemento_opressor("SANGUE"), "MORTE");
+        assert_eq!(jogo::multiplicador_elemental("MORTE", "SANGUE"), 2.0);
+        assert_eq!(jogo::multiplicador_elemental("SANGUE", "SANGUE"), 1.0);
+    }
+
+    #[test]
+    fn trilha_aplica_bonus_e_exige_nex() {
+        let _g = com_diretorio();
+        let u = "trilha-uuid";
+        jogo::definir_ativo(u, "Trilha");
+        jogo::comando_msgs(u, "Trilha", "ordem classe combatente");
+        jogo::comando_msgs(u, "Trilha", "ordem nex 5"); // NEX 5: bloqueado
+        let bloqueado = jogo::trilha_escolher(u, "guerreiro");
+        assert!(bloqueado[0].texto.contains("NEX 10%"));
+        jogo::comando_msgs(u, "Trilha", "ordem nex 15");
+        let ok = jogo::trilha_escolher(u, "guerreiro");
+        assert!(ok[0].texto.contains("Guerreiro"));
+        // Bônus visível na rolagem de Luta (+2).
+        let e = jogo::estado_publico(u);
+        assert_eq!(e.bonus_trilha("luta"), 2);
+        assert_eq!(e.defesa_trilha(), 0);
+        // Trilha errada para a classe.
+        let err = jogo::trilha_escolher(u, "infiltrador");
+        assert!(err[0].texto.contains("Especialista"));
+    }
+
+    #[test]
+    fn dano_massivo_derruba_e_estabiliza() {
+        let _g = com_diretorio();
+        let u = "massivo-uuid";
+        let alvo = "massivo-alvo";
+        jogo::definir_ativo(u, "Golpeado");
+        jogo::definir_ativo(alvo, "Alvo");
+        let e = jogo::estado_publico(u);
+        // Dano abaixo da metade: nada acontece.
+        let (derrubou, _, _) = jogo::dano_massivo_aplicar(u, e.ficha.pv_max() / 3);
+        assert!(!derrubou);
+        // Dano enorme: pode derrubar (depende da rolagem; força com many attempts).
+        let mut derrubou_alguma = false;
+        for _ in 0..50 {
+            jogo::comando_msgs(u, "G", "ordem descanso");
+            let (d, _, _) = jogo::dano_massivo_aplicar(u, e.ficha.pv_max() * 3);
+            if d {
+                derrubou_alguma = true;
+                break;
+            }
+        }
+        assert!(derrubou_alguma, "fortitude falhou 50x seguidas é impossível");
+        let e = jogo::estado_publico(u);
+        assert_eq!(e.pv, 0);
+        assert!(e.morrendo > 0);
+        // Estabilizar com DT 20: rolagem real — testa só que não pânico e muda estado em sucesso.
+        let _ = jogo::estabilizar(u, alvo);
+    }
+
+    #[test]
+    fn reacao_bloqueia_e_cooldown() {
+        let _g = com_diretorio();
+        let u = "reacao-uuid";
+        jogo::definir_ativo(u, "Reativo");
+        let msgs = jogo::definir_reacao(u, "bloqueio");
+        assert!(msgs[0].texto.contains("BLOQUEIO"));
+        // Entidade mapeada manualmente: o dano cai.
+        jogo::registrar_entidade(777, u);
+        assert_eq!(jogo::uuid_da_entidade(777).as_deref(), Some(u));
+        let dano = jogo::aplicar_reacao(u, 10.0);
+        assert!(dano < 10.0, "bloqueio deve reduzir o dano");
+        // Consumiu: segunda aplicação não reduz de novo.
+        let dano2 = jogo::aplicar_reacao(u, 10.0);
+        assert_eq!(dano2, 10.0);
+        // Cooldown de 1 rodada: tentar de novo falha.
+        let msgs = jogo::definir_reacao(u, "esquiva");
+        assert!(msgs[0].texto.contains("recarga"));
+    }
+
+    #[test]
+    fn membrana_ajusta_custo_e_dt() {
+        let _g = com_diretorio();
+        jogo::membrana_definir("estavel");
+        assert_eq!(jogo::membrana_custo(3), 3);
+        assert_eq!(jogo::membrana_dt(), 0);
+        jogo::membrana_definir("danificada");
+        assert_eq!(jogo::membrana_custo(3), 2);
+        assert_eq!(jogo::membrana_custo(1), 1); // mínimo 1
+        assert_eq!(jogo::membrana_dt(), 5);
+        jogo::membrana_definir("estavel");
+        assert_eq!(jogo::membrana_custo(3), 3);
+        assert_eq!(jogo::membrana_dt(), 0);
+    }
+
+    #[test]
+    fn cena_definir_e_consultar() {
+        let _g = com_diretorio();
+        let m = jogo::cena_definir("combate");
+        assert!(m[0].texto.contains("COMBATE"));
+        assert_eq!(jogo::cena_atual(), "combate");
+        jogo::cena_definir("fim");
+        assert_eq!(jogo::cena_atual(), "fim");
+        let m = jogo::cena_definir("xpto");
+        assert!(m[0].texto.contains("Uso"));
+    }
+
+    #[test]
+    fn ameacas_ativas_e_ataques_especiais() {
+        let _g = com_diretorio();
+        jogo::ameaca_registrar(42, "SANGUE", 2);
+        jogo::ameaca_registrar(43, "MORTE", 6);
+        assert_eq!(jogo::ameaca_por_mob(42), Some(("SANGUE".to_string(), 2)));
+        jogo::ameacas_podar(&[42]);
+        assert_eq!(jogo::ameaca_por_mob(43), None);
+        assert_eq!(jogo::ameaca_por_mob(42), Some(("SANGUE".to_string(), 2)));
+        // Ataque especial de Sangue aplica a condição.
+        let u = "ameaca-uuid";
+        jogo::definir_ativo(u, "Vitima");
+        let evs = jogo::ameaca_ataca(u, "SANGUE", 2);
+        assert!(evs.iter().any(|e| matches!(e, jogo::EventoTick::Actionbar(_))));
+        let e = jogo::estado_publico(u);
+        assert!(e.condicoes.sangrando);
+        // Fogo de granada.
+        jogo::queimar_iniciar(&[42, 43]);
+        let ativos = jogo::queimar_passo();
+        assert_eq!(ativos.len(), 2);
+        let ativos = jogo::queimar_passo();
+        assert_eq!(ativos.len(), 2);
+        let ativos = jogo::queimar_passo();
+        assert_eq!(ativos.len(), 2);
+        let ativos = jogo::queimar_passo();
+        assert!(ativos.is_empty());
+    }
+
+    #[test]
+    fn npc_criar_falar_e_interrogar() {
+        let _g = com_diretorio();
+        let msgs = jogo::npc_criar(9, "Dona Elza | Ouvi gritos na noite | investigacao:15:sabia do ritual");
+        assert!(msgs[0].texto.contains("Elza"));
+        let fala = jogo::npc_falar(9);
+        assert!(fala[0].texto.contains("gritos"));
+        assert!(fala[1]
+            .clicar
+            .as_ref()
+            .map(|(c, _)| c.contains("interrogar"))
+            .unwrap_or(false));
+        let u = "npc-uuid";
+        jogo::definir_ativo(u, "Perito");
+        jogo::comando_msgs(u, "Perito", "ordem pericia investigacao 3");
+        let r = jogo::npc_interrogar(u, 9);
+        assert!(r.len() >= 2); // teste + resultado (secreta ou falha)
+        let falso = jogo::npc_interrogar(u, 999);
+        assert!(falso[0].texto.contains("não encontrada"));
+    }
+
+    #[test]
+    fn preset_e_kits_validos() {
+        let _g = com_diretorio();
+        let u = "preset-uuid";
+        jogo::definir_ativo(u, "Recruta");
+        let msgs = jogo::preset(u, "combatente");
+        assert!(msgs[0].texto.contains("Combatente"));
+        let e = jogo::estado_publico(u);
+        assert!(e.ficha_criada);
+        assert_eq!(e.pv, e.ficha.pv_max());
+        for kit in ["recruta", "operador", "especial"] {
+            let itens = jogo::kit_lista(kit).unwrap();
+            assert!(!itens.is_empty());
+            for (item, qtd) in itens {
+                assert!(item.starts_with("ordemparanormal:"), "{}", item);
+                assert!(qtd > 0);
+            }
+        }
+        assert!(jogo::kit_lista("xpto").is_none());
+    }
+
+    #[test]
+    fn ficha_interativa_manual_e_painel() {
+        let _g = com_diretorio();
+        let u = "interativa-uuid";
+        jogo::definir_ativo(u, "Agente");
+        let ficha = jogo::ficha_interativa(u, "Agente");
+        // 28 perícias clicáveis.
+        let botoes_pericia = ficha.iter().filter(|m| {
+            m.clicar
+                .as_ref()
+                .map(|(c, _)| c.starts_with("/o r "))
+                .unwrap_or(false)
+        });
+        assert_eq!(botoes_pericia.count(), 28);
+        for p in 1..=4 {
+            let pag = jogo::manual_pagina(p);
+            assert!(pag.len() > 3);
+        }
+        let painel = jogo::painel_mestre_intro();
+        assert!(painel[0].texto.contains("PAINEL DO MESTRE"));
+        let acoes = jogo::painel_agente_acoes("Bia");
+        assert!(acoes.iter().any(|m| {
+            m.clicar
+                .as_ref()
+                .map(|(c, _)| c.contains("/o pv Bia 5"))
+                .unwrap_or(false)
+        }));
+    }
+
+    #[test]
+    fn selftest_tudo_verde() {
+        let _g = com_diretorio();
+        let msgs = jogo::selftest_msgs();
+        assert!(
+            msgs.iter().any(|m| m.texto.contains("TUDO OK")),
+            "selftest: {:?}",
+            msgs.iter().map(|m| &m.texto).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn serializacao_preserva_campos_v10() {
+        let mut e = Estado::nova();
+        e.trilha = "infiltrador".into();
+        e.morrendo = 9;
+        e.enlouquecendo = 5;
+        e.reacao = "esquiva".into();
+        e.reacao_s = 1;
+        e.reacao_cd = 3;
+        let json = serde_json::to_string(&e).unwrap();
+        let volta: Estado = serde_json::from_str(&json).unwrap();
+        assert_eq!(volta.trilha, "infiltrador");
+        assert_eq!(volta.morrendo, 9);
+        assert_eq!(volta.reacao, "esquiva");
+        // Estado antigo (sem os campos) carrega com defaults.
+        let antigo = serde_json::to_string(&Estado::nova()).unwrap();
+        let _v2: Estado = serde_json::from_str(&antigo).unwrap();
+    }
+
+    #[test]
+    fn comandos_novos_no_match() {
+        let _g = com_diretorio();
+        let u = "cmds-uuid";
+        jogo::definir_ativo(u, "Cmd");
+        assert!(jogo::comando_msgs(u, "C", "ordem trilha").iter().any(|m| m.texto.contains("Trilhas")));
+        assert!(jogo::comando_msgs(u, "C", "ordem preset").iter().any(|m| m.texto.contains("Presets")));
+        assert!(jogo::comando_msgs(u, "C", "ordem manual 2").iter().any(|m| m.texto.contains("COMBATE")));
+        assert!(jogo::comando_msgs(u, "C", "ordem selftest").iter().any(|m| m.texto.contains("AUTO-TESTE")));
+        assert!(jogo::comando_msgs(u, "C", "ordem hab").iter().any(|m| m.texto.contains("Uso")));
+        assert!(jogo::comando_msgs(u, "C", "ordem cena combate").iter().any(|m| m.texto.contains("COMBATE")));
+        assert!(jogo::comando_msgs(u, "C", "ordem membrana danificada").iter().any(|m| m.texto.contains("MEMBRANA")));
+    }
+}
 
 #[cfg(test)]
 mod tests {

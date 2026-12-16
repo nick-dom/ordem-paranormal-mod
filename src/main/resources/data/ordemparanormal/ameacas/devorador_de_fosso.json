@@ -1,5 +1,6 @@
 {
   "id": "ordemparanormal:devorador_de_fosso",
+  "elemento": "SANGUE",
   "nome": "Devorador de Fosso",
   "entidade": "minecraft:spider",
   "pv": 24,

@@ -111,6 +111,21 @@ fn usar_item(game: &mut Game, stack: &ItemStack, claimed: &mut bool) {
                 }
             }
         }
+        if g.id == "incendiaria" {
+            let dim2 = game.dim.id().to_string();
+            let em_chamas: Vec<u32> = game
+                .native_mobs(&dim2)
+                .iter()
+                .filter(|m| {
+                    let dx = m.pos[0] - centro[0];
+                    let dy = m.pos[1] - centro[1];
+                    let dz = m.pos[2] - centro[2];
+                    dx * dx + dy * dy + dz * dz <= raio * raio
+                })
+                .map(|m| m.id as u32)
+                .collect();
+            jogo::queimar_iniciar(&em_chamas);
+        }
         let particula = match g.id {
             "incendiaria" => horizon_client::particles::ParticleType::Flame,
             "fumaca" => horizon_client::particles::ParticleType::LargeSmoke,
@@ -142,6 +157,40 @@ fn usar_item(game: &mut Game, stack: &ItemStack, claimed: &mut bool) {
         };
         let _ = game.native_action_bar(uuid, Text::literal(msg));
         game.native_take_items(&item, 1);
+        *claimed = true;
+        return;
+    }
+
+    // ----- Livro do Mestre: Painel do Mestre (com todos os conectados) -----
+    if item == "ordemparanormal:livro_mestre" {
+        if !jogo::mestre_ligado() {
+            game.native_tell(
+                uuid,
+                Text::literal("O Livro do Mestre exige o modo mestre: /ordem mestre."),
+            );
+            *claimed = true;
+            return;
+        }
+        for m in jogo::painel_mestre_intro() {
+            game.native_tell(uuid, ordemparanormal_util::op_msg_text(&m));
+        }
+        for p in game.native_server_players() {
+            let us = ordemparanormal_util::op_uuid_de(p.uuid);
+            let estado = jogo::estado_publico(&us);
+            game.native_tell(
+                uuid,
+                ordemparanormal_util::op_msg_text(&jogo::painel_agente(&p.name, &estado)),
+            );
+        }
+        *claimed = true;
+        return;
+    }
+
+    // ----- Manual do Agente: tutorial navegável (página 1) -----
+    if item == "ordemparanormal:manual_agente" {
+        for m in jogo::manual_pagina(1) {
+            game.native_tell(uuid, ordemparanormal_util::op_msg_text(&m));
+        }
         *claimed = true;
         return;
     }

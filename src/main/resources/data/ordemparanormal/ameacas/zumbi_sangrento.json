@@ -1,5 +1,6 @@
 {
   "id": "ordemparanormal:zumbi_sangrento",
+  "elemento": "SANGUE",
   "nome": "Zumbi Sangrento",
   "entidade": "minecraft:zombie",
   "pv": 20,

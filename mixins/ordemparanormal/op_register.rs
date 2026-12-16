@@ -31,6 +31,25 @@ fn registrar_comandos(commands: &mut Vec<NativeCommand>) {
         // Ameaças e modo mestre
         "ordem invocar <ameaca:word>",
         "ordem mestre",
+        // Alias ultrarrápido /o (r = rolar, c = conjurar, f = ficha)
+        "o",
+        "o f",
+        "o r <pericia:word>",
+        "o c <ritual:word>",
+        "o kit <kit:word>",
+        "o hab <acao:word>",
+        "o dica <jogador:word>",
+        "o pv <jogador:word> <valor:integer>",
+        "o pe <jogador:word> <valor:integer>",
+        "o san <jogador:word> <valor:integer>",
+        "o pp <jogador:word> <valor:integer>",
+        "o nex <jogador:word> <valor:integer>",
+        "o curar <jogador:word>",
+        "o pedirteste <jogador:word>",
+        "o estabilizar <jogador:word>",
+        "o acalmar <jogador:word>",
+        "o npc <acao:word>",
+        "o painel",
     ] {
         commands.push(NativeCommand::new(uso));
     }

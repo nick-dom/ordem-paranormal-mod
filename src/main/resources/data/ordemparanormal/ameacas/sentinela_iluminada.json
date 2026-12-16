@@ -1,5 +1,6 @@
 {
   "id": "ordemparanormal:sentinela_iluminada",
+  "elemento": "ENERGIA",
   "nome": "Sentinela Iluminada",
   "entidade": "minecraft:wither_skeleton",
   "pv": 40,

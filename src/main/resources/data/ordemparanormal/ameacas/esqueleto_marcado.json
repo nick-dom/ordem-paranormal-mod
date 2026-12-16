@@ -1,5 +1,6 @@
 {
   "id": "ordemparanormal:esqueleto_marcado",
+  "elemento": "MORTE",
   "nome": "Esqueleto Marcado",
   "entidade": "minecraft:skeleton",
   "pv": 16,

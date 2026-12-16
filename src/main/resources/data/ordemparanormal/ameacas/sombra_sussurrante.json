@@ -1,5 +1,6 @@
 {
   "id": "ordemparanormal:sombra_sussurrante",
+  "elemento": "MORTE",
   "nome": "Sombra Sussurrante",
   "entidade": "minecraft:phantom",
   "pv": 30,

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {"item": "minecraft:book"},
+    {"item": "minecraft:paper"},
+    {"item": "minecraft:paper"},
+    {"item": "minecraft:redstone"},
+    {"item": "minecraft:ender_eye"}
+  ],
+  "result": {"id": "ordemparanormal:livro_mestre", "count": 1}
+}
