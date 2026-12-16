@@ -161,6 +161,30 @@ fn usar_item(game: &mut Game, stack: &ItemStack, claimed: &mut bool) {
         return;
     }
 
+    // ----- Rádio Comunicador: transmite para toda a mesa -----
+    if item == "ordemparanormal:radio_comunicador" {
+        let msg = ordemparanormal_util::op_msg_text(
+            &jogo::Msg::novo(format!(
+                "[RÁDIO] {} chamou a Ordem: situação da missão transmitida à central.",
+                player.name
+            ))
+            .cor(0xFFAA00),
+        );
+        for p in game.native_server_players() {
+            game.native_tell(p.uuid, msg.clone());
+        }
+        ordemparanormal_util::op_som(
+            game,
+            uuid,
+            "minecraft:block.note_block.pling",
+            olho,
+            1.0,
+            1.8,
+        );
+        *claimed = true;
+        return;
+    }
+
     // ----- Livro do Mestre: Painel do Mestre (com todos os conectados) -----
     if item == "ordemparanormal:livro_mestre" {
         if !jogo::mestre_ligado() {

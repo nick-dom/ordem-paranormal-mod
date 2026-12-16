@@ -381,7 +381,7 @@ impl Maldicao {
     }
 }
 
-/// Tabela das maldições embutidas (espelho de data/ordemparanormal/maldicoes/).
+/// Tabela das maldições embutidas (fonte única: este código).
 pub fn maldicao_padrao(id: &str) -> Option<Maldicao> {
     let (nome, periodo) = match id {
         "ardente" => ("Maldição Ardente", 600),
@@ -825,6 +825,8 @@ pub mod jogo {
     static HUD_ESCALA: AtomicU8 = AtomicU8::new(10);
     /// Ordem de iniciativa da cena de combate (nome, total), melhor primeiro.
     static INICIATIVA: Mutex<Vec<(String, i32)>> = Mutex::new(Vec::new());
+    /// Elemento do catalisador detectado no inventário para o próximo ritual.
+    static CATALISADOR: Mutex<Option<String>> = Mutex::new(None);
     /// Último teste rolado com destaque (perícia, d20, segundo do tick).
     static ULTIMO_TESTE: Mutex<Option<(String, i32, u64)>> = Mutex::new(None);
     static MESTRE: AtomicBool = AtomicBool::new(false);
@@ -1075,6 +1077,25 @@ pub mod jogo {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Arma o catalisador (elemento presente no inventário) para o próximo ritual.
+    pub fn catalisador_armar(elemento: Option<String>) {
+        *CATALISADOR.lock().unwrap_or_else(|e| e.into_inner()) = elemento;
+    }
+
+    /// Catalisador pendente (Some = elemento); consumido pelo conjurar.
+    pub fn catalisador_pendente() -> Option<String> {
+        CATALISADOR
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Elemento de um ritual pelo id (aceita id curto ou com namespace).
+    pub fn ritual_elemento(id: &str) -> Option<&'static str> {
+        let curto = id.rsplit_once(':').map(|(_, c)| c).unwrap_or(id);
+        rituais::por_id(curto).map(|r| r.elemento)
     }
 
     /// Semente atual do RNG do jogo (para rolagens fora do runtime).
@@ -1663,8 +1684,17 @@ pub mod jogo {
                 return;
             }
             if !mestre {
-                // PE primeiro: sem ele, nem se tenta (Membrana danificada/arruinada: -1 PE).
-                let custo = membrana_custo(r.custo);
+                // PE primeiro: sem ele, nem se tenta (Membrana: -1 PE; catalisador
+                // do elemento certo no inventário: -1 PE adicional, mínimo 1).
+                let mut custo = membrana_custo(r.custo);
+                if catalisador_pendente().is_some_and(|el| el == r.elemento) {
+                    custo = (custo - 1).max(1);
+                    catalisador_armar(None); // consome o bônus deste conjuro
+                    out.msgs.push(Msg::info(format!(
+                        "Catalisador de {}: o custo cai para {} PE.",
+                        r.elemento, custo
+                    )));
+                }
                 if super::gastar_pe(e.pe, custo, e.condicoes.alquebrado).is_none() {
                     out.msgs.push(Msg::erro(format!(
                         "PE insuficiente: {} precisa de {} PE e você tem {}.",
@@ -3554,7 +3584,7 @@ pub mod jogo {
                 Msg::novo("CRÉDITOS & RECURSOS").cor(0xFFAA00),
                 Msg::info("Ordem Paranormal RPG (v0.2 Beta): sistema de Cellbit/Ordem Paranormal — este mod é uma adaptação de fã, sem fins lucrativos."),
                 Msg::info("Arte, texturas, sons de interface e código do mod: originais, criados para este projeto."),
-                Msg::info("Rituais, ameaças e origens: JSON extensível em data/ordemparanormal/ (modelos inclusos)."),
+                Msg::info("Rituais, ameaças, maldições, trilhas e origens: tabelas em Rust nativo (runtime.rs) — o .hmod carrega só itens, blocos, receitas e arte."),
                 Msg::info("Modpack recomendado (atmosfera): AmbientSounds, EnhancedVisuals, Voice Chat, Gamma, Fog Control, Nocturne, Dynamic FPS — veja CREDITS.md no projeto para autores e licenças."),
                 Msg::info("HUD v1.1: tecla K alterna completa/compacta/oculta; /ordem hud escala <pct>."),
             ],
@@ -4040,7 +4070,7 @@ pub mod rituais {
         Debuff { condicao: String, ticks: i32 },
     }
 
-    /// Um ritual: os dados espelham `data/ordemparanormal/rituais/*.json` do .hmod.
+    /// Um ritual (fonte única em Rust; o .hmod carrega só arte e receitas).
     pub struct Ritual {
         pub id: &'static str,
         pub nome: &'static str,
@@ -4532,7 +4562,7 @@ pub mod armas {
 // ---------- Ameaças: bestiário invocável ----------
 
 pub mod ameacas {
-    /// Uma ameaça do bestiário (espelha `data/ordemparanormal/ameacas/*.json`).
+    /// Uma ameaça do bestiário (fonte única em Rust).
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Ameaca {
         pub id: &'static str,
@@ -4640,6 +4670,37 @@ mod tests_v10 {
             jogo::hud_escala_definir("maior");
         }
         assert!(jogo::hud_escala() <= 200);
+    }
+
+
+    #[test]
+    fn catalisador_reduz_custo_do_ritual() {
+        let _g = com_diretorio();
+        // Tabela de elementos dos rituais resolve por id curto e com namespace.
+        assert!(jogo::ritual_elemento("grito_paranormal").is_some());
+        assert!(jogo::ritual_elemento("ordemparanormal:grito_paranormal").is_some());
+        assert!(jogo::ritual_elemento("inexistente").is_none());
+        // Armado: o próximo conjurar anuncia o desconto e consome o bônus.
+        let u = "test-uuid-catal";
+        jogo::comando(&u, "Catal", "ordem criar pronto");
+        jogo::catalisador_armar(Some(
+            jogo::ritual_elemento("grito_paranormal").unwrap_or("").to_string(),
+        ));
+        let r = jogo::comando(&u, "Catal", "ordem conjurar grito_paranormal");
+        assert!(
+            r.iter().any(|l| l.contains("o custo cai para 1 PE")),
+            "catalisador anunciou o desconto: {:?}",
+            r
+        );
+        // Consumido: o próximo conjurar não repete o desconto.
+        assert!(jogo::catalisador_pendente().is_none());
+        let r = jogo::comando(&u, "Catal", "ordem conjurar grito_paranormal");
+        assert!(!r.iter().any(|l| l.contains("o custo cai para")));
+        // Catalisador de elemento errado não arma desconto para outro ritual.
+        jogo::catalisador_armar(Some("ENERGIA".to_string()));
+        let r = jogo::comando(&u, "Catal", "ordem conjurar grito_paranormal");
+        assert!(!r.iter().any(|l| l.contains("o custo cai para")));
+        jogo::catalisador_armar(None);
     }
 
     #[test]

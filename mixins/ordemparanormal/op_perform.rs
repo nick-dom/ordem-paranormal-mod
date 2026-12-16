@@ -396,6 +396,26 @@ fn executar_comando(
             );
         }
     }
+    // Catalisador (regra v0.2): antes de conjurar, se o agente carrega o
+    // catalisador do elemento do ritual, o custo cai em 1 PE (mínimo 1).
+    if sub == "conjurar" || (primeiro == "o" && parts.get(1).copied() == Some("c")) {
+        let id = parts.get(2).copied().unwrap_or("");
+        if let Some(el) = jogo::ritual_elemento(id).map(|e| e.to_string()) {
+            let catalisador = format!("ordemparanormal:catalisador_{}", el.to_lowercase());
+            if game.native_count_items(&catalisador) > 0 {
+                jogo::catalisador_armar(Some(el.clone()));
+                game.native_tell(
+                    player.uuid,
+                    Text::literal(format!(
+                        "Catalisador de {} detectado: -1 PE no próximo ritual.",
+                        el
+                    )),
+                );
+            } else {
+                jogo::catalisador_armar(None);
+            }
+        }
+    }
     let fanout = matches!(sub, "cena" | "membrana");
     for m in jogo::comando_msgs(&uuid_str, &player.name, command) {
         let texto = ordemparanormal_util::op_msg_text(&m);

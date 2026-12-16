@@ -2,7 +2,7 @@
 
 Adaptação do sistema **Ordem Paranormal RPG (v0.2 Beta — Capítulos 1 a 4)** para o **Horizon 26.3** com lógica nativa em **Rust** (`.hnmod` via horizon-mixins) + conteúdo (`.hmod`: itens, blocos, receitas, rituais, ameaças, traduções pt-BR/en-US).
 
-> **Fidelidade:** atributos, perícias, classes, origens, patentes/NEX, arsenal, condições, combate, interlúdios, maldições e Membrana seguem a v0.2. Rituais e bestiário ficam em JSON extensível (modelos inclusos em `data/ordemparanormal/`), pois a v0.2 não traz listas oficiais.
+> **Fidelidade:** atributos, perícias, classes, origens, patentes/NEX, arsenal, condições, combate, interlúdios, maldições e Membrana seguem a v0.2. Rituais, bestiário, maldições, trilhas e origens são **tabelas em Rust nativo** (fonte única em `mixins/ordemparanormal/runtime.rs`) — o `.hmod` carrega apenas itens, blocos, receitas, loot e arte (o que o engine exige em JSON).
 
 ---
 
