@@ -25,20 +25,20 @@ Adaptação do sistema **Ordem Paranormal RPG (v0.2 Beta — Capítulos 1 a 4)**
 | **Recarregar arma** | Tecla **R** com arma de fogo na mão (pistola 12, revólver 6, submetralhadora 30, espingarda 6, fuzil de caça 5, fuzil de assalto 30) — barra de progresso na actionbar |
 | **Reação Defensiva** | Tecla **G**: postura por 1.5s com cooldown de 1 rodada — o próximo ataque sofrido sofre **Bloqueio** (Fortitude, melee) ou **Esquiva** (Reflexos, projétil) |
 | **Ver a ficha** | Tecla **K** (HUD mostra PV/PE/SAN no canto superior esquerdo) |
-| **Poder de Origem** | **Menu Rápido (V)** → "Poder de Origem" ou `/op poder` (custa PE, 1× por cena) |
+| **Poder de Origem** | **Menu Rápido (V)** → "Poder de Origem" ou `/ordem poder` (custa PE, 1× por cena) |
 | **Menu Rápido (V)** | Roda de habilidades: Poder de Origem, Ataque Especial (Combatente), Perito/Eclético (Especialista), Grimório — tudo com custo de PE no servidor |
 | **Grimório (rituais)** | Item **Grimório de Rituais** (criativo/kit do Mestre): lista todos os rituais carregados via JSON; clique conjura |
-| **Modo Mestre** | `/op mestre` — PE grátis, todos os rituais sem custo, Kit completo de itens; `/op mestre off` desliga |
+| **Modo Mestre** | `/ordem mestre` — PE grátis, todos os rituais sem custo, Kit completo de itens; `/ordem mestre off` desliga |
 | **Dormir** | Dormir na cama recupera **PV e PE cheios** + SAN (2× Limite de PE) |
 | **Comer** | Cada refeição recupera **+2 PE e +2 SAN** |
-| **Trilha de Classe** | A partir de **NEX 10%**: `/op trilha <id>` (ex.: `aniquilador`, `infiltrador`, `conduite`) |
-| **Interlúdio** | `/op interludio <dormir|alimentar|relaxar|revisar|manutencao> [1-3]` (qualidade do abrigo ×1 a ×3) |
+| **Trilha de Classe** | A partir de **NEX 10%**: `/ordem trilha <id>` (ex.: `aniquilador`, `infiltrador`, `conduite`) |
+| **Interlúdio** | `/ordem interludio <dormir|alimentar|relaxar|revisar|manutencao> [1-3]` (qualidade do abrigo ×1 a ×3) |
 | **Requisitar item** | No bloco **Baú da Ordem** (interagir mostra seus limites) + `/bau <item>` |
 | **Modificar arma** | **Bancada de Modificações**: arma na mão principal + mod na secundária + clique direito |
-| **Rolar teste** | `/op rolar <pericia> [dt]` — formato de mesa, mostra o pool de d20 |
-| **Estabilizar aliado** | `/op estabilizar <jogador>` (Medicina DT 20) |
-| **Prestar Ajuda** | `/op ajuda <jogador> <pericia>` a até 4 blocos (DT 10 → +1; +3 com Espírito Cívico) |
-| **Curar com trilha** | `/op curar <jogador>` (Médico de Campo: 2 PE, 2d10+INT) |
+| **Rolar teste** | `/ordem rolar <pericia> [dt]` — formato de mesa, mostra o pool de d20 |
+| **Estabilizar aliado** | `/ordem estabilizar <jogador>` (Medicina DT 20) |
+| **Prestar Ajuda** | `/ordem ajuda <jogador> <pericia>` a até 4 blocos (DT 10 → +1; +3 com Espírito Cívico) |
+| **Curar com trilha** | `/ordem curar <jogador>` (Médico de Campo: 2 PE, 2d10+INT) |
 
 ### HUD
 - **PV** (vermelho), **PE** (azul), **SAN** (roxo).
@@ -49,11 +49,11 @@ Adaptação do sistema **Ordem Paranormal RPG (v0.2 Beta — Capítulos 1 a 4)**
 ## 3. Comandos
 
 ### Jogador (`/op`)
-- `/op ficha` · `/op status` · `/op rolar <pericia> [dt]` · `/op restaurar` · `/op poder`
-- `/op interludio <acao> [qualidade]` · `/op trilha <trail>`
-- `/op estabilizar <jogador>` · `/op curar <jogador>` · `/op ajuda <jogador> <pericia>`
-- `/op mestre [on|off]` — **Modo Mestre**: sem custo de PE, todos os rituais liberados e Kit completo (para testar tudo)
-- `/op invocar <id_criatura>` — **invoca uma ameaça data-driven** como criatura paranormal 3D (também via botão na aba Ameaças do Grimório)
+- `/ordem ficha` · `/ordem status` · `/ordem rolar <pericia> [dt]` · `/ordem restaurar` · `/ordem poder`
+- `/ordem interludio <acao> [qualidade]` · `/ordem trilha <trail>`
+- `/ordem estabilizar <jogador>` · `/ordem curar <jogador>` · `/ordem ajuda <jogador> <pericia>`
+- `/ordem mestre [on|off]` — **Modo Mestre**: sem custo de PE, todos os rituais liberados e Kit completo (para testar tudo)
+- `/ordem invocar <id_criatura>` — **invoca uma ameaça data-driven** como criatura paranormal 3D (também via botão na aba Ameaças do Grimório)
 
 ### Criaturas Paranormais & Visual (100% offline)
 - **Entidade nativa `ordemparanormal:paranormal`** (sem GeckoLib): o campo `"modelo"` do JSON de ameaça escolhe entre 4 arquétipos 3D — `BESTIAL` (Sangue), `ESGUIO` (Morte/Medo), `FLUTUANTE` (Conhecimento/Energia, levita com satélites orbitais), `COLOSSAL` (VD ≥ 7 ou explícito, escala 2.2×). Sem o campo, o elemento decide; inválido → BESTIAL (nunca renderiza quebrado).
@@ -79,13 +79,13 @@ Adaptação do sistema **Ordem Paranormal RPG (v0.2 Beta — Capítulos 1 a 4)**
 - `/bau <item|resetar>` — requisição de equipamentos com limites de categoria da Patente
 
 ### Investigação e Mistério (Cap. 4 — sistema completo)
-- **Cena com urgência:** `/op cena investigacao <rodadas>` inicia com HUD no topo da tela ("CENA DE INVESTIGAÇÃO" + barra de rodadas); `/op cena encerrar` finaliza. Falhar por 5+ numa pista consome 1 rodada.
+- **Cena com urgência:** `/ordem cena investigacao <rodadas>` inicia com HUD no topo da tela ("CENA DE INVESTIGAÇÃO" + barra de rodadas); `/ordem cena encerrar` finaliza. Falhar por 5+ numa pista consome 1 rodada.
 - **Pistas em qualquer bloco** (persistidas no mundo via SavedData):
-  - `/op pista criar <id> <pericia> <dt> <true|false> <titulo> | <texto>` — vincula ao bloco mirado
-  - `/op pista listar` (raio de 64 blocos) · `/op pista remover`
+  - `/ordem pista criar <id> <pericia> <dt> <true|false> <titulo> | <texto>` — vincula ao bloco mirado
+  - `/ordem pista listar` (raio de 64 blocos) · `/ordem pista remover`
   - Campos: perícia, DT, oculta (revelada só pela Lanterna UV), `requisito_pista_id` (descoberta → DT −5; não descoberta → bloqueada)
   - Clique direito no bloco: teste oficial v0.2 (bônus de origem como *Faro para Pistas* e *Saber é Poder* aplicam via buffs). Sucesso → pista no **Diário de Caso** do grupo, som e partículas douradas. Falha por 5+ → −1 rodada + jogador bloqueado na pista.
-- **Teste Estendido:** `/op estendido criar <pericia> <dt> <sucessos_meta> <texto_sucesso>` — progresso no actionbar (`Sucessos: 2/4 | Falhas: 1/3`); 3 falhas = evidência destruída e progresso zerado.
+- **Teste Estendido:** `/ordem estendido criar <pericia> <dt> <sucessos_meta> <texto_sucesso>` — progresso no actionbar (`Sucessos: 2/4 | Falhas: 1/3`); 3 falhas = evidência destruída e progresso zerado.
 - **Itens:**
   - **Lanterna Tática (UV):** na mão, revela partículas douradas (pistas normais) ou roxas (ocultas) num raio de 6 blocos
   - **Dossiê — Diário de Caso:** GUI rolável com todas as pistas descobertas (título, perícia, quem descobriu, texto), sincronizada via pacotes em tempo real
@@ -198,9 +198,9 @@ src/main/java/br/com/ordemparanormal/
 │   ├── Skill/RpgAttribute/RpgClass/Origin/Trail/Condition
 │   ├── Scene.java              # cenas de combate (entrada/saída/reset 1-cena)
 │   ├── CombatEvents.java       # dano massivo, morrer/estabilizar, sangrar, auras
-│   ├── OriginPowers.java       # tecla R / /op poder
+│   ├── OriginPowers.java       # tecla R / /ordem poder
 │   ├── Interlude.java          # 5 ações de interlúdio
-│   ├── OPCommands.java         # /op ...
+│   ├── OPCommands.java         # /ordem ...
 │   ├── OrdemCommands.java      # /ordem ... e /bau
 │   ├── weapon/                 # OPItems, OPGunItem, OPMeleeWeaponItem, munições, proteções, utilitários, WeaponStats
 │   ├── blocks/                 # Baú da Ordem, Bancada de Mods, Bloco de Pista (+ BlockEntity)
@@ -234,7 +234,7 @@ Este repositório também contém um **native mod para o Horizon launcher** (Min
 - **Frascos Elementais** (4 consumíveis): ao conjurar ritual do mesmo elemento, são consumidos e dão **−2 PE** adicionais (mín. 1).
 - **Bandagem**: cura 1d4+1 PV e estanca a condição **Sangrando**.
 - **Bancada Amaldiçoada**: clique direito com uma arma do mod a marca como amaldiçoada (10% de chance de a maldição vazar para quem a forjou; 2% por acerto de corromper o portador).
-- **Maldições data-driven** (`data/<namespace>/maldicoes/`): Ardente, Lodoso, Insone e Sortuda inclusas; efeitos periódicos (poção/fogo/dano/mensagem); comando `/op maldicao <jogador> listar|add <id>|remover <id>`.
+- **Maldições data-driven** (`data/<namespace>/maldicoes/`): Ardente, Lodoso, Insone e Sortuda inclusas; efeitos periódicos (poção/fogo/dano/mensagem); comando `/ordem maldicao <jogador> listar|add <id>|remover <id>`.
 - **Névoa de Sanidade**: com SAN abaixo de 50% o mundo escurece e a névoa fecha a visão (progressiva, suave).
 - **Grimório** com ícones de elemento por ritual; **Ficha** com selo da classe.
 - **Compatibilidade vanilla**: facas/machados do mod entram nas tags `minecraft:swords`/`axes`/`enchantable/sword`.

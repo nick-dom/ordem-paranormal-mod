@@ -422,14 +422,14 @@ pub fn before_break(pos: [i32; 3]) {
     eprintln!("{}", block_break_message(pos));
 }
 
-// ---------- Horizon: estado por jogador, comandos /op, itens, tick e persistência ----------
+// ---------- Horizon: estado por jogador, comandos /ordem, itens, tick e persistência ----------
 // Tudo aqui é puro (std apenas, sem tipos do jogo): os helpers injetados
 // (op_register.rs, op_perform.rs, op_use_item.rs, op_tick.rs, op_join.rs,
 // op_bloco.rs, op_ataque.rs) chamam estas funções.
 //
 // O estado é indexado por UUID (string) e persistido em JSON pelo StorageManager
 // (config/ordemparanormal/fichas/<uuid>.json): carregado ao entrar, salvo após
-// cada /op, ao sair e a cada 60 s pelo tick.
+// cada /ordem, ao sair e a cada 60 s pelo tick.
 
 pub mod jogo {
     use super::{Classe, Condicoes, Ficha, Maldicao, Rng, maldicao_padrao};
@@ -712,7 +712,7 @@ pub mod jogo {
             .insert(uuid.to_string());
     }
 
-    /// Salva imediatamente a ficha do jogador (se carregada). Usado após cada /op.
+    /// Salva imediatamente a ficha do jogador (se carregada). Usado após cada /ordem.
     pub fn salvar_jogador(uuid: &str) -> bool {
         let guard = ESTADOS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(mapa) = guard.as_ref() {
@@ -857,11 +857,11 @@ pub mod jogo {
             msgs.push(
                 Msg::novo("Crie sua ficha pelo assistente:")
                     .cor(0xFFFF55)
-                    .botao("/op criar", "Assistente de criação de ficha"),
+                    .botao("/ordem criar", "Assistente de criação de ficha"),
             );
             msgs.push(
-                Msg::dica("Ou use /op ajuda para os comandos; K alterna o HUD de status.")
-                    .botao("/op ajuda", "Lista de comandos"),
+                Msg::dica("Ou use /ordem ajuda para os comandos; K alterna o HUD de status.")
+                    .botao("/ordem ajuda", "Lista de comandos"),
             );
         } else {
             let e = estado_de(uuid);
@@ -938,8 +938,8 @@ pub mod jogo {
         let Some(uuid) = alvo else {
             return vec![
                 "Ordem Paranormal RPG".to_string(),
-                "Use /op criar para criar sua ficha".to_string(),
-                "Use /op ajuda para ver os comandos".to_string(),
+                "Use /ordem criar para criar sua ficha".to_string(),
+                "Use /ordem ajuda para ver os comandos".to_string(),
             ];
         };
         let e = estado_de(&uuid);
@@ -975,28 +975,28 @@ pub mod jogo {
         }
         linhas
     }
-    // ----- Comandos /op (chat rico) -----
+    // ----- Comandos /ordem (chat rico) -----
 
     fn ajuda() -> Vec<Msg> {
         vec![
-            Msg::novo("Ordem Paranormal RPG — comandos /op").cor(0xFFAA00),
-            Msg::novo("/op ficha — mostra sua ficha"),
-            Msg::novo("/op criar — assistente clicável de criação (classe, origem, atributos)"),
-            Msg::novo("/op classe <combatente|especialista|ocultista>"),
-            Msg::novo("/op atributo <agi|for|int|pre|vig> <0 a 5>"),
-            Msg::novo("/op nex <5 a 99> — NEX em percentual"),
-            Msg::novo("/op pericia <nome> <0=destreinado 1=treinado 2=veterano 3=expert>"),
-            Msg::novo("/op rolar <pericia> — teste com pool de d20"),
-            Msg::novo("/op protecao <valor> — bonus de protecao (defesa = 10 + AGI + protecao)"),
-            Msg::novo("/op pp <valor> — pontos de patente"),
-            Msg::novo("/op condicao <abalado|apavorado|alquebrado|desprevenido|indefeso|sangrando>"),
-            Msg::novo("/op maldicao <ardente|lodoso|insone|sortuda> | remover <id> | listar"),
-            Msg::novo("/op descanso — descanso completo (restaura PV, PE e SAN)"),
-            Msg::novo("/op grimorio — menu clicável de rituais"),
-            Msg::novo("/op conjurar <ritual> — conjura um ritual conhecido"),
-            Msg::novo("/op aprender <ritual> — aprende (10 PP, ou de graça com /op mestre)"),
-            Msg::novo("/op invocar <ameaca> — invoca uma ameaça (mestre)"),
-            Msg::novo("/op mestre — alterna o modo mestre (custos e DTs ignorados)"),
+            Msg::novo("Ordem Paranormal RPG — comandos /ordem").cor(0xFFAA00),
+            Msg::novo("/ordem ficha — mostra sua ficha"),
+            Msg::novo("/ordem criar — assistente clicável de criação (classe, origem, atributos)"),
+            Msg::novo("/ordem classe <combatente|especialista|ocultista>"),
+            Msg::novo("/ordem atributo <agi|for|int|pre|vig> <0 a 5>"),
+            Msg::novo("/ordem nex <5 a 99> — NEX em percentual"),
+            Msg::novo("/ordem pericia <nome> <0=destreinado 1=treinado 2=veterano 3=expert>"),
+            Msg::novo("/ordem rolar <pericia> — teste com pool de d20"),
+            Msg::novo("/ordem protecao <valor> — bonus de protecao (defesa = 10 + AGI + protecao)"),
+            Msg::novo("/ordem pp <valor> — pontos de patente"),
+            Msg::novo("/ordem condicao <abalado|apavorado|alquebrado|desprevenido|indefeso|sangrando>"),
+            Msg::novo("/ordem maldicao <ardente|lodoso|insone|sortuda> | remover <id> | listar"),
+            Msg::novo("/ordem descanso — descanso completo (restaura PV, PE e SAN)"),
+            Msg::novo("/ordem grimorio — menu clicável de rituais"),
+            Msg::novo("/ordem conjurar <ritual> — conjura um ritual conhecido"),
+            Msg::novo("/ordem aprender <ritual> — aprende (10 PP, ou de graça com /ordem mestre)"),
+            Msg::novo("/ordem invocar <ameaca> — invoca uma ameaça (mestre)"),
+            Msg::novo("/ordem mestre — alterna o modo mestre (custos e DTs ignorados)"),
             Msg::dica("Itens: bandagem e cicatrizante curam; frascos dão PE; manual abre o assistente; grimório abre os rituais; armas de fogo atiram com clique direito."),
         ]
     }
@@ -1048,7 +1048,7 @@ pub mod jogo {
             );
         }
         linhas.push(Msg::dica(format!(
-            "Rituais conhecidos: {}. /op grimorio abre o menu.",
+            "Rituais conhecidos: {}. /ordem grimorio abre o menu.",
             e.conhecidos.len()
         )));
         linhas
@@ -1189,7 +1189,7 @@ pub mod jogo {
             .insert(uuid.to_string(), w);
     }
 
-    /// `/op criar` — mostra (ou avança) o assistente clicável.
+    /// `/ordem criar` — mostra (ou avança) o assistente clicável.
     pub fn criar_msgs(uuid: &str, args: &[&str]) -> Vec<Msg> {
         let mut w = wizard_de(uuid).unwrap_or_else(Wizard::novo);
         match args.first().copied() {
@@ -1197,7 +1197,7 @@ pub mod jogo {
             Some("classe") => {
                 let Some(c) = args.get(1).copied().and_then(classe_de) else {
                     return vec![Msg::erro(
-                        "Uso: /op criar classe <combatente|especialista|ocultista>",
+                        "Uso: /ordem criar classe <combatente|especialista|ocultista>",
                     )];
                 };
                 w.classe = Some(c);
@@ -1220,11 +1220,11 @@ pub mod jogo {
                     return vec![Msg::erro("Escolha classe e origem primeiro.")];
                 }
                 let Some(a) = args.get(1).copied().and_then(indice_atributo) else {
-                    return vec![Msg::erro("Uso: /op criar ponto <agi|for|int|pre|vig>")];
+                    return vec![Msg::erro("Uso: /ordem criar ponto <agi|for|int|pre|vig>")];
                 };
                 if w.pontos <= 0 {
                     wizard_guardar(uuid, w.clone());
-                    return vec![Msg::erro("Sem pontos restantes — confirme com /op criar pronto.")];
+                    return vec![Msg::erro("Sem pontos restantes — confirme com /ordem criar pronto.")];
                 }
                 if w.attrs[a] >= 5 {
                     wizard_guardar(uuid, w.clone());
@@ -1279,7 +1279,7 @@ pub mod jogo {
                 ] {
                     v.push(
                         Msg::novo(format!("  [{}]", nome)).cor(0x55FF55).botao(
-                            format!("/op criar classe {}", slug),
+                            format!("/ordem criar classe {}", slug),
                             format!("{} — {}", nome, descr),
                         ),
                     );
@@ -1300,7 +1300,7 @@ pub mod jogo {
                         ))
                         .cor(0x55FF55)
                         .botao(
-                            format!("/op criar origem {}", o.slug),
+                            format!("/ordem criar origem {}", o.slug),
                             format!(
                                 "Treina {} e {} — {}",
                                 PERICIAS[o.pericias[0]],
@@ -1319,7 +1319,7 @@ pub mod jogo {
                 for (i, a) in ATRIBUTOS.iter().enumerate() {
                     v.push(
                         Msg::novo(format!("  {} = {}", NOMES_ATRIBUTOS[i], w.attrs[i])).botao(
-                            format!("/op criar ponto {}", a),
+                            format!("/ordem criar ponto {}", a),
                             format!("+1 em {} ({}/5)", NOMES_ATRIBUTOS[i], w.attrs[i]),
                         ),
                     );
@@ -1327,7 +1327,7 @@ pub mod jogo {
                 if w.pontos == 0 {
                     v.push(
                         Msg::ok("  [CONFIRMAR FICHA]").botao(
-                            "/op criar pronto",
+                            "/ordem criar pronto",
                             "Salva a ficha e entra na Ordem",
                         ),
                     );
@@ -1335,7 +1335,7 @@ pub mod jogo {
             }
         }
         v.push(
-            Msg::dica("Fechar assistente:").botao("/op criar cancelar", "Fecha sem alterar a ficha"),
+            Msg::dica("Fechar assistente:").botao("/ordem criar cancelar", "Fecha sem alterar a ficha"),
         );
         v
     }
@@ -1370,8 +1370,8 @@ pub mod jogo {
                     origem.nome,
                     e.linha_status()
                 )),
-                Msg::novo("Veja a ficha completa:").botao("/op ficha", "Mostra a ficha"),
-                Msg::dica("K alterna o HUD de status; /op grimorio abre seus rituais."),
+                Msg::novo("Veja a ficha completa:").botao("/ordem ficha", "Mostra a ficha"),
+                Msg::dica("K alterna o HUD de status; /ordem grimorio abre seus rituais."),
             ]
         })
     }
@@ -1410,7 +1410,7 @@ pub mod jogo {
                     v.push(
                         Msg::novo(format!("  {} ({} PE) ", r.nome, r.custo))
                             .cor(cor)
-                            .botao(format!("/op conjurar {}", r.id), hover),
+                            .botao(format!("/ordem conjurar {}", r.id), hover),
                     );
                 } else {
                     v.push(Msg::dica(format!(
@@ -1445,12 +1445,12 @@ pub mod jogo {
         pub efeitos: Vec<Efeito>,
     }
 
-    /// `/op conjurar <id>`: valida, cobra o Custo do Paranormal e devolve os efeitos.
+    /// `/ordem conjurar <id>`: valida, cobra o Custo do Paranormal e devolve os efeitos.
     pub fn conjurar(uuid: &str, id: &str) -> Conjuro {
         let Some(r) = rituais::por_id(id) else {
             return Conjuro {
                 msgs: vec![Msg::erro(format!(
-                    "Ritual '{}' desconhecido. /op grimorio lista os seus.",
+                    "Ritual '{}' desconhecido. /ordem grimorio lista os seus.",
                     id
                 ))],
                 efeitos: vec![],
@@ -1462,7 +1462,7 @@ pub mod jogo {
         com_estado(uuid, None, |e| {
             if !mestre && !e.conhecidos.iter().any(|c| c == r.id) {
                 out.msgs.push(Msg::erro(format!(
-                    "Você não conhece {}. Aprenda com /op aprender {}.",
+                    "Você não conhece {}. Aprenda com /ordem aprender {}.",
                     r.nome, r.id
                 )));
                 return;
@@ -1595,7 +1595,7 @@ pub mod jogo {
             .sum()
     }
 
-    /// `/op aprender <id>`: 10 PP (de graça com o modo mestre).
+    /// `/ordem aprender <id>`: 10 PP (de graça com o modo mestre).
     pub fn aprender(uuid: &str, id: &str) -> Vec<Msg> {
         let Some(r) = rituais::por_id(id) else {
             return vec![Msg::erro(format!("Ritual '{}' desconhecido.", id))];
@@ -1607,7 +1607,7 @@ pub mod jogo {
             if !mestre_ligado() {
                 if e.pp < 10 {
                     return vec![Msg::erro(format!(
-                        "Aprender {} custa 10 PP e você tem {}. (Mestres: /op mestre)",
+                        "Aprender {} custa 10 PP e você tem {}. (Mestres: /ordem mestre)",
                         r.nome, e.pp
                     ))];
                 }
@@ -1890,7 +1890,7 @@ pub mod jogo {
         forca + armas::bonus_melee(item)
     }
 
-    /// `/op invocar <id>`: valida e devolve a ameaça + as msgs (a summon é do helper).
+    /// `/ordem invocar <id>`: valida e devolve a ameaça + as msgs (a summon é do helper).
     pub fn invocar_ameaca(uuid: &str, id: &str) -> (Option<super::ameacas::Ameaca>, Vec<Msg>) {
         if !mestre_ligado() {
             let e = estado_de(uuid);
@@ -1899,7 +1899,7 @@ pub mod jogo {
                 return (
                     None,
                     vec![Msg::erro(
-                        "Só agentes de patente Operador+ (ou NEX 40%) podem puxar algo do Outro Lado — ou use /op mestre.",
+                        "Só agentes de patente Operador+ (ou NEX 40%) podem puxar algo do Outro Lado — ou use /ordem mestre.",
                     )],
                 );
             }
@@ -1938,12 +1938,12 @@ pub mod jogo {
         }
     }
 
-    /// Executa `/op ...` (sem a barra) de um jogador; devolve as linhas de resposta.
+    /// Executa `/ordem ...` (sem a barra) de um jogador; devolve as linhas de resposta.
     /// Os subcomandos com efeito no mundo (`conjurar`, `invocar`) são interceptados
     /// antes pelo helper injetado; este braço fica para testes e mensagens de uso.
     pub fn comando_msgs(uuid: &str, nome: &str, linha: &str) -> Vec<Msg> {
         let parts: Vec<&str> = linha.split_whitespace().collect();
-        if parts.is_empty() || parts[0] != "op" {
+        if parts.is_empty() || parts[0] != "ordem" {
             return vec![];
         }
         let args: &[&str] = parts.get(2..).unwrap_or(&[]);
@@ -1954,7 +1954,7 @@ pub mod jogo {
             "classe" => {
                 let Some(c) = args.first().copied().and_then(classe_de) else {
                     return vec![Msg::erro(
-                        "Uso: /op classe <combatente|especialista|ocultista>",
+                        "Uso: /ordem classe <combatente|especialista|ocultista>",
                     )];
                 };
                 com_estado(uuid, Some(nome), |e| {
@@ -1970,7 +1970,7 @@ pub mod jogo {
             }
             "atributo" => {
                 let Some(valor) = args.get(1).and_then(|v| v.parse::<i32>().ok()) else {
-                    return vec![Msg::erro("Uso: /op atributo <agi|for|int|pre|vig> <0 a 5>")];
+                    return vec![Msg::erro("Uso: /ordem atributo <agi|for|int|pre|vig> <0 a 5>")];
                 };
                 let Some(attr) = args.first().copied().and_then(indice_atributo) else {
                     return vec![Msg::erro(
@@ -1995,7 +1995,7 @@ pub mod jogo {
             }
             "nex" => {
                 let Some(v) = args.first().and_then(|v| v.parse::<i32>().ok()) else {
-                    return vec![Msg::erro("Uso: /op nex <5 a 99>")];
+                    return vec![Msg::erro("Uso: /ordem nex <5 a 99>")];
                 };
                 if !(5..=99).contains(&v) {
                     return vec![Msg::erro("O NEX vai de 5% a 99%.")];
@@ -2011,7 +2011,7 @@ pub mod jogo {
             "pericia" => {
                 let Some(grau) = args.get(1).and_then(|v| v.parse::<i32>().ok()) else {
                     return vec![Msg::erro(
-                        "Uso: /op pericia <nome> <0=destreinado 1=treinado 2=veterano 3=expert>",
+                        "Uso: /ordem pericia <nome> <0=destreinado 1=treinado 2=veterano 3=expert>",
                     )];
                 };
                 let Some(p) = args.first().copied().and_then(indice_pericia) else {
@@ -2041,7 +2041,7 @@ pub mod jogo {
             }
             "protecao" => {
                 let Some(v) = args.first().and_then(|v| v.parse::<i32>().ok()) else {
-                    return vec![Msg::erro("Uso: /op protecao <valor>")];
+                    return vec![Msg::erro("Uso: /ordem protecao <valor>")];
                 };
                 com_estado(uuid, Some(nome), |e| {
                     e.ficha.protecao = v;
@@ -2051,7 +2051,7 @@ pub mod jogo {
             }
             "pp" => {
                 let Some(v) = args.first().and_then(|v| v.parse::<i32>().ok()) else {
-                    return vec![Msg::erro("Uso: /op pp <valor>")];
+                    return vec![Msg::erro("Uso: /ordem pp <valor>")];
                 };
                 com_estado(uuid, Some(nome), |e| {
                     e.pp = v.max(0);
@@ -2066,7 +2066,7 @@ pub mod jogo {
             "rolar" => {
                 let Some(p) = args.first().copied().and_then(indice_pericia) else {
                     return vec![Msg::erro(format!(
-                        "Uso: /op rolar <perícia>. Lista: {}",
+                        "Uso: /ordem rolar <perícia>. Lista: {}",
                         PERICIAS.join(", ")
                     ))];
                 };
@@ -2078,7 +2078,7 @@ pub mod jogo {
             "condicao" => {
                 let Some(c) = args.first().copied() else {
                     return vec![Msg::erro(
-                        "Uso: /op condicao <abalado|apavorado|alquebrado|desprevenido|indefeso|sangrando>",
+                        "Uso: /ordem condicao <abalado|apavorado|alquebrado|desprevenido|indefeso|sangrando>",
                     )];
                 };
                 com_estado(uuid, Some(nome), |e| {
@@ -2170,7 +2170,7 @@ pub mod jogo {
                     )],
                 },
                 None => vec![Msg::erro(
-                    "Uso: /op maldicao <ardente|lodoso|insone|sortuda> | remover <id> | listar",
+                    "Uso: /ordem maldicao <ardente|lodoso|insone|sortuda> | remover <id> | listar",
                 )],
             },
             "descanso" => com_estado(uuid, Some(nome), |e| {
@@ -2198,13 +2198,13 @@ pub mod jogo {
                 let e = estado_de(uuid);
                 let mut v = vec![Msg::novo("Rituais conhecidos:").cor(0xAA00AA)];
                 if e.conhecidos.is_empty() {
-                    v.push(Msg::dica("Nenhum — aprenda com /op aprender <ritual>."));
+                    v.push(Msg::dica("Nenhum — aprenda com /ordem aprender <ritual>."));
                 }
                 for id in &e.conhecidos {
                     if let Some(r) = rituais::por_id(id) {
                         v.push(
                             Msg::novo(format!("  {} ({} PE)", r.nome, r.custo))
-                                .botao(format!("/op conjurar {}", r.id), r.descricao),
+                                .botao(format!("/ordem conjurar {}", r.id), r.descricao),
                         );
                     }
                 }
@@ -2213,21 +2213,21 @@ pub mod jogo {
             "conjurar" => {
                 let Some(id) = args.first().copied() else {
                     return vec![Msg::erro(
-                        "Uso: /op conjurar <ritual> — /op grimorio abre o menu.",
+                        "Uso: /ordem conjurar <ritual> — /ordem grimorio abre o menu.",
                     )];
                 };
                 conjurar(uuid, id).msgs
             }
             "aprender" => {
                 let Some(id) = args.first().copied() else {
-                    return vec![Msg::erro("Uso: /op aprender <ritual> — /op grimorio lista.")];
+                    return vec![Msg::erro("Uso: /ordem aprender <ritual> — /ordem grimorio lista.")];
                 };
                 aprender(uuid, id)
             }
             "invocar" => {
                 let Some(id) = args.first().copied() else {
                     return vec![Msg::erro(format!(
-                        "Uso: /op invocar <ameaça>. Conhecidas: {}.",
+                        "Uso: /ordem invocar <ameaça>. Conhecidas: {}.",
                         super::ameacas::lista_ids().join(", ")
                     ))];
                 };
@@ -2243,7 +2243,7 @@ pub mod jogo {
                 })]
             }
             outra => vec![Msg::erro(format!(
-                "Subcomando '{}' desconhecido. Use /op ajuda.",
+                "Subcomando '{}' desconhecido. Use /ordem ajuda.",
                 outra
             ))],
         }
@@ -2272,18 +2272,18 @@ pub mod jogo {
         #[test]
         fn ficha_padrao_e_comandos_basicos() {
             let u = uuid("ana");
-            let linhas = comando(&u, "Ana", "op ficha");
+            let linhas = comando(&u, "Ana", "ordem ficha");
             assert!(linhas[0].contains("NEX 20%"));
             assert!(linhas[0].contains("PV "));
-            assert!(comando(&u, "Ana", "op").len() > 5); // ajuda
-            assert!(comando(&u, "Ana", "op xyz")[0].contains("desconhecido"));
+            assert!(comando(&u, "Ana", "ordem").len() > 5); // ajuda
+            assert!(comando(&u, "Ana", "ordem xyz")[0].contains("desconhecido"));
         }
 
         #[test]
         fn classe_e_nex_revalidam() {
             let u = uuid("bia");
-            comando(&u, "Bia", "op classe ocultista");
-            comando(&u, "Bia", "op nex 99");
+            comando(&u, "Bia", "ordem classe ocultista");
+            comando(&u, "Bia", "ordem nex 99");
             let e = estado_de(&u);
             assert_eq!(e.ficha.nex, 99);
             assert!(e.pe <= e.ficha.pe_max());
@@ -2293,12 +2293,12 @@ pub mod jogo {
         #[test]
         fn rolar_usa_pericia_e_condicao() {
             let u = uuid("cris");
-            comando(&u, "Cris", "op pericia fortitude 3");
-            let linhas = comando(&u, "Cris", "op rolar fortitude");
+            comando(&u, "Cris", "ordem pericia fortitude 3");
+            let linhas = comando(&u, "Cris", "ordem rolar fortitude");
             assert!(linhas[0].contains("fortitude"));
             assert!(linhas[0].contains("+15")); // expert
-            comando(&u, "Cris", "op condicao apavorado");
-            let linhas = comando(&u, "Cris", "op rolar pontaria"); // sem treino
+            comando(&u, "Cris", "ordem condicao apavorado");
+            let linhas = comando(&u, "Cris", "ordem rolar pontaria"); // sem treino
             assert!(linhas[0].contains("pontaria"));
             assert!(linhas[0].contains("-5")); // penalidade do Apavorado
         }
@@ -2306,12 +2306,12 @@ pub mod jogo {
         #[test]
         fn maldicoes_e_descanso() {
             let u = uuid("dan");
-            assert!(comando(&u, "Dan", "op maldicao ardente")[0].contains("contraída"));
-            assert!(comando(&u, "Dan", "op maldicao ardente")[0].contains("já tem"));
-            comando(&u, "Dan", "op maldicao remover ardente");
-            assert!(comando(&u, "Dan", "op maldicao listar")[0].contains("Nenhuma"));
-            comando(&u, "Dan", "op condicao indefeso");
-            assert!(comando(&u, "Dan", "op descanso")[0].contains("Descanso completo"));
+            assert!(comando(&u, "Dan", "ordem maldicao ardente")[0].contains("contraída"));
+            assert!(comando(&u, "Dan", "ordem maldicao ardente")[0].contains("já tem"));
+            comando(&u, "Dan", "ordem maldicao remover ardente");
+            assert!(comando(&u, "Dan", "ordem maldicao listar")[0].contains("Nenhuma"));
+            comando(&u, "Dan", "ordem condicao indefeso");
+            assert!(comando(&u, "Dan", "ordem descanso")[0].contains("Descanso completo"));
             assert_eq!(estado_de(&u).condicoes, Default::default());
         }
 
@@ -2320,7 +2320,7 @@ pub mod jogo {
             let u = uuid("fernanda");
             hud_alternar();
             assert!(hud_ligado());
-            comando(&u, "Fernanda", "op ficha");
+            comando(&u, "Fernanda", "ordem ficha");
             let linhas = hud_linhas();
             assert!(linhas[0].contains("Fernanda"));
             assert!(linhas[1].contains("PV"));
@@ -2333,7 +2333,7 @@ pub mod jogo {
             assert!(consumir);
             assert!(linhas[0].texto.contains("Bandagem"));
             // Frasco com PE cheio não consome; com PE gasto, consome.
-            comando(&u, "Eva", "op classe combatente");
+            comando(&u, "Eva", "ordem classe combatente");
             let e = estado_de(&u);
             assert_eq!(e.pe, e.ficha.pe_max());
             let (consumir, _, _) =
@@ -2355,8 +2355,8 @@ pub mod jogo {
             let tmp = std::env::temp_dir().join(format!("op-test-{}", std::process::id()));
             definir_diretorio(tmp.clone());
             let u = uuid("persist");
-            comando(&u, "Persist", "op classe ocultista");
-            comando(&u, "Persist", "op nex 55");
+            comando(&u, "Persist", "ordem classe ocultista");
+            comando(&u, "Persist", "ordem nex 55");
             assert!(salvar_jogador(&u));
             assert!(ficha_existe_em_disco(&u));
             // Outro "processo": esquece a ficha e recarrega do disco.
@@ -2379,7 +2379,7 @@ pub mod jogo {
             let tmp = std::env::temp_dir().join(format!("op-sujas-{}", std::process::id()));
             definir_diretorio(tmp.clone());
             let u = uuid("suja");
-            comando(&u, "Suja", "op pp 30");
+            comando(&u, "Suja", "ordem pp 30");
             marcar_suja(&u);
             assert!(salvar_sujas() >= 1);
             esquecer(&u);
@@ -2397,7 +2397,7 @@ pub mod jogo {
             // Novo: recebe o assistente.
             assert!(msgs.iter().any(|m| m.texto.contains("Bem-vindo à Ordem")));
             assert!(msgs.iter().any(|m| m.clicar.is_some()));
-            comando(&u, "João", "op classe combatente");
+            comando(&u, "João", "ordem classe combatente");
             assert!(jogador_saiu(&u));
             esquecer(&u);
             // Volta: ficha carregada, sem o aviso de nova.
@@ -2453,11 +2453,11 @@ pub mod jogo {
             let r = conjurar(&u, "relampago");
             assert!(r.msgs[0].texto.contains("não conhece"));
             // Mestre ignora custos e conhece tudo.
-            comando(&u, "Rit", "op mestre");
+            comando(&u, "Rit", "ordem mestre");
             let r = conjurar(&u, "relampago");
             assert!(r.efeitos.iter().any(|e| matches!(e, Efeito::Dano { .. })));
             assert!(r.efeitos.iter().any(|e| matches!(e, Efeito::Particulas { .. })));
-            comando(&u, "Rit", "op mestre"); // desliga de volta
+            comando(&u, "Rit", "ordem mestre"); // desliga de volta
         }
 
         #[test]
@@ -2465,7 +2465,7 @@ pub mod jogo {
             let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let u = uuid("falha");
             // Combatente destreinado em Ocultismo: DT 22, quase sempre falha.
-            comando(&u, "Falha", "op classe combatente");
+            comando(&u, "Falha", "ordem classe combatente");
             for _ in 0..40 {
                 let _ = conjurar(&u, "grito_paranormal"); // custo 2
                 let e = estado_de(&u);
@@ -2483,9 +2483,9 @@ pub mod jogo {
         #[test]
         fn tick_sangra_e_maldicoes_disparam() {
             let u = uuid("tick");
-            comando(&u, "Tick", "op condicao sangrando");
-            comando(&u, "Tick", "op maldicao ardente");
-            comando(&u, "Tick", "op classe ocultista");
+            comando(&u, "Tick", "ordem condicao sangrando");
+            comando(&u, "Tick", "ordem maldicao ardente");
+            comando(&u, "Tick", "ordem classe ocultista");
             com_estado(&u, None, |e| e.pe = 0);
             // 6 segundos: o Sangrando dispara 1 vez (timer 120 ticks).
             let mut dano = 0;
@@ -2520,10 +2520,10 @@ pub mod jogo {
         fn buffs_vencem_no_tick_e_defesa_soma() {
             let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let u = uuid("buff");
-            comando(&u, "Buff", "op protecao 0");
+            comando(&u, "Buff", "ordem protecao 0");
             let antes = estado_de(&u).defesa_total();
             // Mestre conjura armadura de sangue (+5 defesa por 30 s).
-            comando(&u, "Buff", "op mestre");
+            comando(&u, "Buff", "ordem mestre");
             conjurar(&u, "armadura_de_sangue");
             let com_buff = estado_de(&u).defesa_total();
             assert_eq!(com_buff, antes + 5);
@@ -2532,15 +2532,15 @@ pub mod jogo {
                 let _ = passo_segundo(&u);
             }
             assert_eq!(estado_de(&u).defesa_total(), antes);
-            comando(&u, "Buff", "op mestre");
+            comando(&u, "Buff", "ordem mestre");
         }
 
         #[test]
         fn insone_afeta_descanso_e_rolagens() {
             let u = uuid("insone");
-            comando(&u, "Insone", "op maldicao insone");
+            comando(&u, "Insone", "ordem maldicao insone");
             com_estado(&u, None, |e| e.san = 0);
-            let linhas = comando(&u, "Insone", "op descanso");
+            let linhas = comando(&u, "Insone", "ordem descanso");
             assert!(linhas.iter().any(|m| m.contains("Insone")));
             assert_eq!(estado_de(&u).san, estado_de(&u).san_max_atual() / 2);
             // +2 em Percepção e Iniciativa, nada em Pontaria.
@@ -2587,7 +2587,7 @@ pub mod jogo {
         #[test]
         fn dano_melee_soma_forca_e_arma() {
             let u = uuid("melee");
-            comando(&u, "Melee", "op atributo for 3");
+            comando(&u, "Melee", "ordem atributo for 3");
             assert_eq!(dano_melee_bonus(&u, "ordemparanormal:katana"), 3 + 3);
             assert_eq!(dano_melee_bonus(&u, "ordemparanormal:punhal"), 3);
             assert_eq!(dano_melee_bonus(&u, "minecraft:sword"), 3);
@@ -2596,7 +2596,7 @@ pub mod jogo {
         #[test]
         fn investigacao_na_pista_usa_kit_e_lupa() {
             let u = uuid("pista");
-            comando(&u, "Pista", "op pericia investigacao 3"); // +15
+            comando(&u, "Pista", "ordem pericia investigacao 3"); // +15
             // Com kit e lupa: DT 15 quase sempre passa.
             let mut achou = 0;
             for _ in 0..10 {
@@ -2618,23 +2618,23 @@ pub mod jogo {
             let (a, msgs) = invocar_ameaca(&u, "zumbi_sangrento");
             assert!(a.is_none());
             assert!(msgs[0].texto.contains("patente"));
-            comando(&u, "Inv", "op mestre");
+            comando(&u, "Inv", "ordem mestre");
             let (a, msgs) = invocar_ameaca(&u, "zumbi_sangrento");
             assert!(a.is_some());
             assert!(msgs[0].texto.contains("Presença Perturbadora"));
             let (a, _) = invocar_ameaca(&u, "inexistente");
             assert!(a.is_none());
-            comando(&u, "Inv", "op mestre");
+            comando(&u, "Inv", "ordem mestre");
         }
 
         #[test]
         fn mensagem_com_botao_tem_comando_e_dica() {
             let u = uuid("btn");
-            let v = comando_msgs(&u, "Btn", "op ajuda");
+            let v = comando_msgs(&u, "Btn", "ordem ajuda");
             assert!(v.iter().any(|m| m.clicar.is_none()));
             let v = menu_grimorio(&u);
             let btn = v.iter().find(|m| m.clicar.is_some()).unwrap();
-            assert!(btn.clicar.as_ref().unwrap().0.starts_with("/op conjurar "));
+            assert!(btn.clicar.as_ref().unwrap().0.starts_with("/ordem conjurar "));
             assert!(!btn.clicar.as_ref().unwrap().1.is_empty());
         }
 
@@ -2643,10 +2643,10 @@ pub mod jogo {
             let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let antes = mestre_ligado();
             let u = uuid("mst");
-            let v = comando(&u, "Mst", "op mestre");
+            let v = comando(&u, "Mst", "ordem mestre");
             assert!(v[0].contains("LIGADO") || v[0].contains("desligado"));
             assert_ne!(mestre_ligado(), antes);
-            comando(&u, "Mst", "op mestre");
+            comando(&u, "Mst", "ordem mestre");
             assert_eq!(mestre_ligado(), antes);
         }
     }

@@ -1,36 +1,36 @@
-// Registra os usos de /op na árvore de comandos do servidor (hook
+// Registra os usos de /ordem na árvore de comandos do servidor (hook
 // `register_commands` v1).
 fn registrar_comandos(commands: &mut Vec<NativeCommand>) {
     for uso in [
-        "op ajuda",
-        "op ficha",
+        "ordem ajuda",
+        "ordem ficha",
         // Assistente de criação de ficha (chat clicável)
-        "op criar",
-        "op criar classe <classe:word>",
-        "op criar origem <origem:word>",
-        "op criar ponto <atributo:word>",
-        "op criar pronto",
-        "op criar cancelar",
-        "op classe <classe:word>",
-        "op atributo <atributo:word> <valor:integer>",
-        "op nex <valor:integer>",
-        "op pericia <pericia:word> <grau:integer>",
-        "op protecao <valor:integer>",
-        "op pp <valor:integer>",
-        "op rolar <pericia:word>",
-        "op condicao <condicao:word>",
-        "op maldicao <maldicao:word>",
-        "op maldicao listar",
-        "op maldicao remover <maldicao:word>",
-        "op descanso",
+        "ordem criar",
+        "ordem criar classe <classe:word>",
+        "ordem criar origem <origem:word>",
+        "ordem criar ponto <atributo:word>",
+        "ordem criar pronto",
+        "ordem criar cancelar",
+        "ordem classe <classe:word>",
+        "ordem atributo <atributo:word> <valor:integer>",
+        "ordem nex <valor:integer>",
+        "ordem pericia <pericia:word> <grau:integer>",
+        "ordem protecao <valor:integer>",
+        "ordem pp <valor:integer>",
+        "ordem rolar <pericia:word>",
+        "ordem condicao <condicao:word>",
+        "ordem maldicao <maldicao:word>",
+        "ordem maldicao listar",
+        "ordem maldicao remover <maldicao:word>",
+        "ordem descanso",
         // Rituais (grimório clicável + execução)
-        "op grimorio",
-        "op rituais",
-        "op conjurar <ritual:word>",
-        "op aprender <ritual:word>",
+        "ordem grimorio",
+        "ordem rituais",
+        "ordem conjurar <ritual:word>",
+        "ordem aprender <ritual:word>",
         // Ameaças e modo mestre
-        "op invocar <ameaca:word>",
-        "op mestre",
+        "ordem invocar <ameaca:word>",
+        "ordem mestre",
     ] {
         commands.push(NativeCommand::new(uso));
     }

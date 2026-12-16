@@ -1,4 +1,4 @@
-// Executa /op ... do jogador e responde no chat (hook `perform_command` v1).
+// Executa /ordem ... do jogador e responde no chat (hook `perform_command` v1).
 // Intercepta `conjurar` e `invocar` (efeitos no mundo) e delega o resto ao
 // motor de dados (comando_msgs), sempre com chat rico (cor/click/hover).
 fn executar_comando(
@@ -11,7 +11,7 @@ fn executar_comando(
     use crate::game::ordemparanormal::jogo;
 
     let primeiro = command.split_whitespace().next().unwrap_or("");
-    if primeiro != "op" {
+    if primeiro != "ordem" {
         return;
     }
     ordemparanormal_util::op_diretorio();
@@ -22,12 +22,12 @@ fn executar_comando(
     let sub = parts.get(1).copied().unwrap_or("");
     let alvo = parts.get(2).copied();
 
-    // /op conjurar <ritual> — cobra PE/Custo do Paranormal e aplica no mundo.
+    // /ordem conjurar <ritual> — cobra PE/Custo do Paranormal e aplica no mundo.
     if sub == "conjurar" {
         let Some(id) = alvo else {
             game.native_tell(
                 player.uuid,
-                Text::literal("Uso: /op conjurar <ritual> — /op grimorio abre o menu."),
+                Text::literal("Uso: /ordem conjurar <ritual> — /ordem grimorio abre o menu."),
             );
             *ran = true;
             return;
@@ -42,13 +42,13 @@ fn executar_comando(
         return;
     }
 
-    // /op invocar <ameaca> — traz uma ameaça do Outro Lado à frente do jogador.
+    // /ordem invocar <ameaca> — traz uma ameaça do Outro Lado à frente do jogador.
     if sub == "invocar" {
         let Some(id) = alvo else {
             game.native_tell(
                 player.uuid,
                 Text::literal(format!(
-                    "Uso: /op invocar <ameaça>. Conhecidas: {}.",
+                    "Uso: /ordem invocar <ameaça>. Conhecidas: {}.",
                     crate::game::ordemparanormal::ameacas::lista_ids().join(", ")
                 )),
             );
