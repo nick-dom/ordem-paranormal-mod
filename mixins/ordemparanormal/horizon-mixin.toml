@@ -4,8 +4,8 @@ version = "0.2.0"
 priority = 100
 
 [compatibility]
-# Nightly 2026-11-18 (0b14f8a) — nightly existente mais próxima de 2026-11-15
-horizon_revision = "0b14f8acfd97fa2c750e42795249dcc981178ca4"
+# Nightly 2026-11-15 (280c0ed) — a versão que o launcher do usuário joga
+horizon_revision = "280c0ed1227262fda4972902acc7302334e3574d"
 
 [[module]]
 id = "runtime"

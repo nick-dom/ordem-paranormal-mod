@@ -1,10 +1,10 @@
 {
-  "horizon_revision": "0b14f8acfd97fa2c750e42795249dcc981178ca4",
+  "horizon_revision": "280c0ed1227262fda4972902acc7302334e3574d",
   "source_sha256": {
-    "crates/horizon-client/src/game.rs": "202ccd237af04cb917fbfad811b3de2cb4c466c14d4a515ecb25b7322bafd906"
+    "crates/horizon-client/src/game.rs": "419c2bdd785f2fef499ae460c41f0bfc125b19fb12a8a8c3cef54b27de4687df"
   },
   "horizon_repository": "https://github.com/horizon-rust/horizon",
   "horizon_mixins_repository": "https://github.com/horizon-rust/horizon-mixins",
-  "horizon_mixins_revision": "e59da9094f0c2fdda6c627fe9eff22dec6a906f0",
+  "horizon_mixins_revision": "5a64af938ec86b00d53d16a408aabc0038fb3e57",
   "mixin_schema": 6
 }
