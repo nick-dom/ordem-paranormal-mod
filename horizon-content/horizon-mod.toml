@@ -1,5 +1,6 @@
 id = "ordemparanormal"
 name = "Ordem Paranormal RPG"
 version = "0.3.0"
+api = "0.2"
 description = "Conteudo do Ordem Paranormal RPG v0.3 (assets e dados). As regras rodam no native mod (horizon-native-mods) e no mod Java/NeoForge."
 authors = ["Calipse Cruz"]
