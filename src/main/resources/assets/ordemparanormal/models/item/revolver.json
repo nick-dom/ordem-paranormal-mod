@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "ordemparanormal:item/revolver"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "ordemparanormal:silenciado": 1
+      },
+      "model": "ordemparanormal:item/revolver_silenciado"
+    },
+    {
+      "predicate": {
+        "ordemparanormal:laser": 1
+      },
+      "model": "ordemparanormal:item/revolver_laser"
+    }
+  ]
+}

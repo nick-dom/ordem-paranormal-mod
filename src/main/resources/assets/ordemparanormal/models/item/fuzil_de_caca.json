@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "ordemparanormal:item/fuzil_de_caca"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "ordemparanormal:silenciado": 1
+      },
+      "model": "ordemparanormal:item/fuzil_de_caca_silenciado"
+    },
+    {
+      "predicate": {
+        "ordemparanormal:laser": 1
+      },
+      "model": "ordemparanormal:item/fuzil_de_caca_laser"
+    }
+  ]
+}

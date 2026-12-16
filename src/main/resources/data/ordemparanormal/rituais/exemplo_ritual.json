@@ -1,0 +1,14 @@
+{
+  "_comentario": "MODELO DE EXEMPLO — não é conteúdo oficial do livro (a v0.2 não traz lista de rituais). Copie, renomeie e adapte em data/<seu_namespace>/rituais/. Suporte a múltiplos comandos separados por ';' no acao_script.",
+  "id": "ordemparanormal:exemplo_ritual",
+  "nome": "Ritual de Exemplo",
+  "elemento": "SANGUE",
+  "circulo": 1,
+  "custo_pe": 1,
+  "execucao": "PADRAO",
+  "alcance": "CURTO",
+  "alvo": "1 ser",
+  "duracao": "INSTANTANEA",
+  "resistencia": "NENHUMA",
+  "acao_script": "damage_entity:2d6:SANGUE; particles:SANGUE; sound"
+}

@@ -1,0 +1,20 @@
+{
+  "parent": "item/handheld",
+  "textures": {
+    "layer0": "ordemparanormal:item/espingarda"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "ordemparanormal:silenciado": 1
+      },
+      "model": "ordemparanormal:item/espingarda_silenciado"
+    },
+    {
+      "predicate": {
+        "ordemparanormal:laser": 1
+      },
+      "model": "ordemparanormal:item/espingarda_laser"
+    }
+  ]
+}

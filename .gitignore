@@ -1,0 +1,15 @@
+# Build
+build/
+.gradle/
+build_log.txt
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Runtime
+run/
+
+# Caches regeneráveis de assets (scripts recriam)
+tools/assets_cache/
