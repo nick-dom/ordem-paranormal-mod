@@ -13,3 +13,6 @@ run/
 
 # Caches regeneráveis de assets (scripts recriam)
 tools/assets_cache/
+
+# Rust (Horizon native mod)
+/target/

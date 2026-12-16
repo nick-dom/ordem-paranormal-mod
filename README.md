@@ -216,6 +216,17 @@ Princípios seguidos (checklist S):
 
 ---
 
+## 6b. Native mod do Horizon Launcher
+
+Este repositório também contém um **native mod para o Horizon launcher** (Minecraft em Rust) — pasta `mixins/ordemparanormal/` com `horizon-mixin.toml`, o que resolve o erro *"holds no native mod"*.
+
+- **Motor de regras v0.2 em Rust puro** (`mixins/ordemparanormal/runtime.rs`): pools de d20 (maior com atributo > 0, menor com atributo 0), bônus de treinamento (+0/+5/+10/+15), fórmulas de PV/PE/SAN por classe e NEX, Defesa, carga, DT padrão, patentes por PP, Dano Massivo e PE com Alquebrado — tudo com testes unitários determinísticos (`cargo test`, PRNG xorshift64* sem crates externas).
+- **Hook validado:** `HEAD` em `horizon_client::game::Game::break_block` (mesmo alvo do template oficial `horizon-rust/horizon-native-mod-template`), demonstrando o motor ao quebrar blocos.
+- **Compatibilidade fixada** (`compatibility.json`): revisão do Horizon, SHA-256 da fonte-alvo e revisão do horizon-mixins — o launcher compila no Nightly correto com `native-build --trust-native-code`.
+- O mod **Java/NeoForge** continua sendo o produto completo (regras, GUI, mundo, rituais); o bundle Horizon é a base nativa que roda no launcher Rust, onde mods Java não executam — apenas dados/assets são portados.
+
+---
+
 ## 7. Limitações honestas (transparência)
 
 - **Rituais/Ameaças:** são *templates*; os exemplos inclusos são apenas modelos — nenhum conteúdo foi apresentado como oficial do livro.
