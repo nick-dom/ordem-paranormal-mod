@@ -4,7 +4,8 @@ version = "0.2.0"
 priority = 100
 
 [compatibility]
-horizon_revision = "ba6344a59cb9e755b730dcf02285fc0d33b97d3c"
+# Nightly 2026-11-18 (0b14f8a) — nightly existente mais próxima de 2026-11-15
+horizon_revision = "0b14f8acfd97fa2c750e42795249dcc981178ca4"
 
 [[module]]
 id = "runtime"
@@ -15,6 +16,6 @@ source = "runtime.rs"
 [[injection]]
 id = "before-break"
 kind = "HEAD"
-target = "horizon_client::game::Game<'_>::break_block"
+target = "horizon_client::game::Game<'_>::break_block_as_player"
 helper = "break.rs"
 bindings = [{ name = "pos", ty = "[i32;3]", value = "pos" }]
