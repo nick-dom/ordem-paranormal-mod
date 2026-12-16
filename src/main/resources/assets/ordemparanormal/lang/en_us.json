@@ -55,5 +55,21 @@
   "key.ordemparanormal.reacao": "Defensive Reaction",
   "key.ordemparanormal.radial": "Ability Quick Menu",
   "item.ordemparanormal.radio_comunicador": "Tactical Radio",
-  "entity.ordemparanormal.paranormal": "Paranormal Creature"
+  "entity.ordemparanormal.paranormal": "Paranormal Creature",
+  "item.ordemparanormal.manual_agente": "Agent's Manual",
+  "item.ordemparanormal.bandagem": "Bandage",
+  "item.ordemparanormal.frasco_elemental_sangue": "Elemental Vial: Blood",
+  "item.ordemparanormal.frasco_elemental_morte": "Elemental Vial: Death",
+  "item.ordemparanormal.frasco_elemental_conhecimento": "Elemental Vial: Knowledge",
+  "item.ordemparanormal.frasco_elemental_energia": "Elemental Vial: Energy",
+  "block.ordemparanormal.catalisador_sangue": "Blood Catalyst",
+  "block.ordemparanormal.catalisador_morte": "Death Catalyst",
+  "block.ordemparanormal.catalisador_conhecimento": "Knowledge Catalyst",
+  "block.ordemparanormal.catalisador_energia": "Energy Catalyst",
+  "block.ordemparanormal.bancada_amaldicoada": "Cursed Workbench",
+  "item.ordemparanormal.catalisador_sangue": "Blood Catalyst",
+  "item.ordemparanormal.catalisador_morte": "Death Catalyst",
+  "item.ordemparanormal.catalisador_conhecimento": "Knowledge Catalyst",
+  "item.ordemparanormal.catalisador_energia": "Energy Catalyst",
+  "item.ordemparanormal.bancada_amaldicoada": "Cursed Workbench"
 }

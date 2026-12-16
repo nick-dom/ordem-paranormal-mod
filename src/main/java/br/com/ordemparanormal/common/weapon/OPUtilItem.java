@@ -18,7 +18,7 @@ import java.util.Random;
 
 /** Itens utilitários do Capítulo 3 com efeito real no sistema OP. */
 public class OPUtilItem extends Item {
-    public enum Kind { CICATRIZANTE, GRANADA_FRAG, GRANADA_FUMACA, GRANADA_INCENDIARIA, GRANADA_ATORDOAMENTO }
+    public enum Kind { CICATRIZANTE, BANDAGEM, GRANADA_FRAG, GRANADA_FUMACA, GRANADA_INCENDIARIA, GRANADA_ATORDOAMENTO }
 
     private final Kind kind;
 
@@ -43,6 +43,21 @@ public class OPUtilItem extends Item {
                     player.sendSystemMessage(Component.literal("§7[OP] §a+" + (data.currentPv() - antes) + " PV (Cicatrizante)."));
                     data.applyAndSync((ServerPlayer) player);
                     server.playSound(null, player.blockPosition(), SoundEvents.PLAYER_BREATH, SoundSource.PLAYERS, 1f, 1f);
+                    stack.shrink(1);
+                }
+                case BANDAGEM -> {
+                    // Cap. 3: bandagem estanca Sangrando e cura 1d4+1 PV
+                    int cura = Dice.rollExpr(rng, 1, 4, 1);
+                    int antes = data.currentPv();
+                    data.setCurrentPv(Math.min(data.pvMax(), antes + cura));
+                    if (data.has(br.com.ordemparanormal.common.Condition.SANGRANDO)) {
+                        data.removeCondition(br.com.ordemparanormal.common.Condition.SANGRANDO);
+                        player.sendSystemMessage(Component.literal("§7[OP] §aSangramento estancado."));
+                    }
+                    player.sendSystemMessage(Component.literal("§7[OP] §a+" + (data.currentPv() - antes)
+                            + " PV (Bandagem)."));
+                    data.applyAndSync((ServerPlayer) player);
+                    server.playSound(null, player.blockPosition(), SoundEvents.WOOL_BREAK, SoundSource.PLAYERS, 1f, 1f);
                     stack.shrink(1);
                 }
                 case GRANADA_FRAG -> {

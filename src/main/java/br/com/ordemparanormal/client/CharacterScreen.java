@@ -14,6 +14,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
@@ -412,6 +413,19 @@ public final class CharacterScreen extends Screen {
         }
         overlayLines.clear();
         g.drawCenteredString(this.font, this.title, this.width / 2, 4, 0xFFFFFFA0);
+
+        // Selo da classe (arte dos mods de referência — ver CREDITS.md)
+        String clazzId = null;
+        if (ClientRpgData.isCreated() && ClientRpgData.clazz() != null) {
+            clazzId = ClientRpgData.clazz().name().toLowerCase(java.util.Locale.ROOT);
+        } else if (clazz != null) {
+            clazzId = clazz.name().toLowerCase(java.util.Locale.ROOT);
+        }
+        if (clazzId != null) {
+            var selo = ResourceLocation.fromNamespaceAndPath(OrdemParanormal.MODID,
+                    "textures/gui/selo_" + clazzId + ".png");
+            g.blit(selo, this.width - 48, 20, 0, 0, 0, 32, 32, 64, 64);
+        }
     }
 
     @Override

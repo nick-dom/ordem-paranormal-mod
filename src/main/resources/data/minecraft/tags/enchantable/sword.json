@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "ordemparanormal:faca",
+    "ordemparanormal:punhal",
+    "ordemparanormal:machete",
+    "ordemparanormal:katana",
+    "ordemparanormal:montante",
+    "ordemparanormal:motosserra",
+    "ordemparanormal:bastao",
+    "ordemparanormal:lanca",
+    "ordemparanormal:cajado",
+    "ordemparanormal:machado",
+    "ordemparanormal:martelo"
+  ]
+}

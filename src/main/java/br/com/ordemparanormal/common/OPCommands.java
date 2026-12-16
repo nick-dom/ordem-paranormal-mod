@@ -266,6 +266,61 @@ public final class OPCommands {
                                                         .executes(ctx -> InvestigationCommands.criarEstendido(ctx.getSource(), ctx)))))))
                 .then(Commands.literal("remover").executes(ctx -> InvestigationCommands.removerEstendido(ctx.getSource()))));
 
+        // /op maldicao <jogador> listar | add <id> | remover <id> — Maldições (Cap. 4)
+        root.then(Commands.literal("maldicao")
+                .requires(InvestigationCommands::mestreOuOp)
+                .then(Commands.argument("jogador", EntityArgument.player())
+                        .then(Commands.literal("listar").executes(ctx -> {
+                            ServerPlayer alvo = EntityArgument.getPlayer(ctx, "jogador");
+                            java.util.List<String> ativas = br.com.ordemparanormal.common.data.MaldicaoManager.listar(alvo);
+                            if (ativas.isEmpty()) {
+                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                        "§5[OP] " + alvo.getName().getString() + " não possui maldições."), false);
+                            } else {
+                                for (String id : ativas) {
+                                    var rl = net.minecraft.resources.ResourceLocation.tryParse(id);
+                                    var m = rl == null ? null : br.com.ordemparanormal.common.data.MaldicaoLoader.MALDICOES.get(rl);
+                                    String nome = m != null && m.has("nome") ? m.get("nome").getAsString() : id;
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "§5[OP] " + alvo.getName().getString() + ": §c" + nome + " §8(" + id + ")"), false);
+                                }
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("add")
+                                .then(Commands.argument("id", StringArgumentType.string()).executes(ctx -> {
+                                    ServerPlayer alvo = EntityArgument.getPlayer(ctx, "jogador");
+                                    String id = StringArgumentType.getString(ctx, "id");
+                                    var rl = net.minecraft.resources.ResourceLocation.tryParse(
+                                            id.contains(":") ? id : "ordemparanormal:" + id);
+                                    if (rl == null || !br.com.ordemparanormal.common.data.MaldicaoLoader.MALDICOES.containsKey(rl)) {
+                                        ctx.getSource().sendFailure(Component.literal(
+                                                "§cMaldição desconhecida: " + id + " §7(/op maldicao <jogador> listar não mostra disponíveis; veja data/ordemparanormal/maldicoes/)"));
+                                        return 0;
+                                    }
+                                    br.com.ordemparanormal.common.data.MaldicaoManager.aplicar(alvo, rl.toString());
+                                    var m = br.com.ordemparanormal.common.data.MaldicaoLoader.MALDICOES.get(rl);
+                                    String nome = m.has("nome") ? m.get("nome").getAsString() : rl.getPath();
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "§5[OP] Maldição §c" + nome + "§5 aplicada em §e" + alvo.getName().getString() + "§5."), true);
+                                    alvo.sendSystemMessage(Component.literal("§5[OP] Você foi amaldiçoado: §c" + nome + "§5."));
+                                    return 1;
+                                })))
+                        .then(Commands.literal("remover")
+                                .then(Commands.argument("id", StringArgumentType.string()).executes(ctx -> {
+                                    ServerPlayer alvo = EntityArgument.getPlayer(ctx, "jogador");
+                                    String id = StringArgumentType.getString(ctx, "id");
+                                    boolean ok = br.com.ordemparanormal.common.data.MaldicaoManager.remover(alvo,
+                                            id.contains(":") ? id : "ordemparanormal:" + id);
+                                    if (ok) {
+                                        ctx.getSource().sendSuccess(() -> Component.literal(
+                                                "§a[OP] Maldição removida de §e" + alvo.getName().getString() + "§a."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal("§cJogador não possui essa maldição."));
+                                    }
+                                    return ok ? 1 : 0;
+                                })))));
+
         event.getDispatcher().register(root);
     }
 

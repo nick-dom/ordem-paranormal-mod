@@ -1,0 +1,9 @@
+{
+  "nome": "Maldição Sortuda (invertida)",
+  "elemento": "MORTE",
+  "periodo_ticks": 800,
+  "efeitos": [
+    "effect:minecraft:unluck:0:600",
+    "message:A sorte te abandonou."
+  ]
+}

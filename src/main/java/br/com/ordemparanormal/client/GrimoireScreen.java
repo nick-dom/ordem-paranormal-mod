@@ -33,6 +33,13 @@ public class GrimoireScreen extends Screen {
                 "textures/ritual/simbolo_" + el + ".png");
     }
 
+    /** Ícone 16x16 do elemento (arte dos mods de referência — ver CREDITS.md). */
+    private static ResourceLocation iconeRitual(String elemento) {
+        String el = (elemento == null ? "ENERGIA" : elemento).toLowerCase(Locale.ROOT);
+        return ResourceLocation.fromNamespaceAndPath(OrdemParanormal.MODID,
+                "textures/ritual/icone_" + el + ".png");
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         renderBackground(g, mouseX, mouseY, delta);
@@ -72,10 +79,11 @@ public class GrimoireScreen extends Screen {
             int y = 44 + (i - scroll) * ROW;
             boolean hover = mouseX >= x && mouseX <= x + 220 && mouseY >= y - 2 && mouseY <= y + 10;
             if (hover) g.fill(x - 4, y - 2, x + 224, y + 10, 0x409966CC);
+            g.blit(iconeRitual(r.elemento()), x, y - 2, 0, 0, 0, 10, 10, 16, 16);
             String custo = ClientRituals.mestre ? "grátis" : r.custo() + " PE";
             String linha = "§d" + r.nome() + " §7[" + corElemento(r.elemento()) + r.elemento().toLowerCase(Locale.ROOT)
                     + "§7 · " + custo + "]";
-            g.drawString(this.font, linha, x, y, 0xFFFFFF, false);
+            g.drawString(this.font, linha, x + 14, y, 0xFFFFFF, false);
         }
         g.drawCenteredString(this.font, "§8Clique para conjurar · " + ClientRituals.RITUAIS.size() + " ritual(is)",
                 this.width / 2, this.height - 18, 0xFFFFFF);

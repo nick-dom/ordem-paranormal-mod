@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "ordemparanormal:bancada_amaldicoada",
+    "ordemparanormal:catalisador_sangue",
+    "ordemparanormal:catalisador_morte",
+    "ordemparanormal:catalisador_conhecimento",
+    "ordemparanormal:catalisador_energia"
+  ]
+}

@@ -69,6 +69,18 @@ public final class OPItems {
     public static final DeferredItem<Item> GRIMORIO = ITEMS.register("grimorio",
             () -> new br.com.ordemparanormal.common.GrimorioItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
 
+    // ---------- Manual & consumíveis de suporte ----------
+    public static final DeferredItem<Item> MANUAL_AGENTE = ITEMS.register("manual_agente",
+            () -> new ManualAgenteItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+    public static final DeferredItem<Item> BANDAGEM = ITEMS.register("bandagem",
+            () -> new OPUtilItem(OPUtilItem.Kind.BANDAGEM, new Item.Properties().stacksTo(16)));
+
+    /** Frascos Elementais: consumidos ao conjurar ritual do mesmo elemento (-2 PE). */
+    public static final DeferredItem<Item> FRASCO_SANGUE = frasco("sangue");
+    public static final DeferredItem<Item> FRASCO_MORTE = frasco("morte");
+    public static final DeferredItem<Item> FRASCO_CONHECIMENTO = frasco("conhecimento");
+    public static final DeferredItem<Item> FRASCO_ENERGIA = frasco("energia");
+
     // ---------- Investigação (Cap. 4) ----------
     public static final DeferredItem<Item> LANTERNA_UV = ITEMS.register("lanterna_uv",
             () -> new Item(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
@@ -111,6 +123,18 @@ public final class OPItems {
             props -> new br.com.ordemparanormal.common.blocks.PistaBlock(props),
             net.minecraft.world.level.block.state.BlockBehaviour.Properties.of().strength(1.0f));
 
+    // ---------- Catalisadores elementais (rituais, Cap. 3) ----------
+    public static final DeferredBlock<Block> CATALISADOR_SANGUE = catalisador("sangue");
+    public static final DeferredBlock<Block> CATALISADOR_MORTE = catalisador("morte");
+    public static final DeferredBlock<Block> CATALISADOR_CONHECIMENTO = catalisador("conhecimento");
+    public static final DeferredBlock<Block> CATALISADOR_ENERGIA = catalisador("energia");
+    // Medo não tem catalisador: é invocado, não contido (lore).
+
+    public static final DeferredBlock<Block> BANCADA_AMALDICAOADA = BLOCKS.registerBlock("bancada_amaldicoada",
+            props -> new br.com.ordemparanormal.common.blocks.BancadaAmaldicoadaBlock(props),
+            net.minecraft.world.level.block.state.BlockBehaviour.Properties.of()
+                    .strength(2.5f).requiresCorrectToolForDrops());
+
     // Itens de bloco
     public static final DeferredItem<BlockItem> BAU_DA_ORDEM_ITEM =
             ITEMS.registerSimpleBlockItem(BAU_DA_ORDEM);
@@ -118,6 +142,12 @@ public final class OPItems {
             ITEMS.registerSimpleBlockItem(BANCADA_MODS);
     public static final DeferredItem<BlockItem> PISTA_ITEM =
             ITEMS.registerSimpleBlockItem(PISTA);
+
+    public static final DeferredItem<BlockItem> CATALISADOR_SANGUE_ITEM = ITEMS.registerSimpleBlockItem(CATALISADOR_SANGUE);
+    public static final DeferredItem<BlockItem> CATALISADOR_MORTE_ITEM = ITEMS.registerSimpleBlockItem(CATALISADOR_MORTE);
+    public static final DeferredItem<BlockItem> CATALISADOR_CONHECIMENTO_ITEM = ITEMS.registerSimpleBlockItem(CATALISADOR_CONHECIMENTO);
+    public static final DeferredItem<BlockItem> CATALISADOR_ENERGIA_ITEM = ITEMS.registerSimpleBlockItem(CATALISADOR_ENERGIA);
+    public static final DeferredItem<BlockItem> BANCADA_AMALDICAOADA_ITEM = ITEMS.registerSimpleBlockItem(BANCADA_AMALDICAOADA);
 
     // ---------- Creative Tab ----------
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> TAB = TABS.register("principal",
@@ -155,6 +185,18 @@ public final class OPItems {
 
     private static DeferredItem<Item> modItem(String id) {
         return ITEMS.register(id, () -> new Item(new Item.Properties().stacksTo(8).rarity(Rarity.UNCOMMON)));
+    }
+
+    private static DeferredItem<Item> frasco(String elemento) {
+        return ITEMS.register("frasco_elemental_" + elemento,
+                () -> new Item(new Item.Properties().stacksTo(16).rarity(Rarity.UNCOMMON)));
+    }
+
+    private static DeferredBlock<Block> catalisador(String elemento) {
+        return BLOCKS.registerBlock("catalisador_" + elemento,
+                props -> new br.com.ordemparanormal.common.blocks.CatalisadorElementalBlock(
+                        elemento.toUpperCase(java.util.Locale.ROOT), props),
+                net.minecraft.world.level.block.state.BlockBehaviour.Properties.of().strength(3.0f));
     }
 
     public static void register(IEventBus modBus) {

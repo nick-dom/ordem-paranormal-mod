@@ -52,6 +52,7 @@ public final class OrdemParanormal {
         public static void onAddReloadListeners(AddReloadListenerEvent event) {
             event.addListener(new RitualLoader());
             event.addListener(new ThreatLoader());
+            event.addListener(new br.com.ordemparanormal.common.data.MaldicaoLoader());
         }
     }
 }

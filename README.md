@@ -9,7 +9,7 @@ Adaptação do sistema **Ordem Paranormal RPG (v0.2 Beta — Capítulos 1 a 4)**
 ## 1. Instalação
 
 1. Instale o **NeoForge 1.21.1** (versão 21.1.268 ou compatível) numa instância do Minecraft (o Horizon Launcher e outros launchers aceitam instâncias NeoForge normais).
-2. Copie **`ordemparanormal-neoforge-1.21.1-0.2.0.jar`** (incluído na raiz deste pacote) para a pasta `mods/` da instância.
+2. Copie **`ordemparanormal-neoforge-1.21.1-0.3.0.jar`** (incluído na raiz deste pacote) para a pasta `mods/` da instância.
 3. Requer **Java 21** (padrão do Minecraft 1.21.1).
 4. No mundo, ative cheats/comandos se quiser usar os comandos do Mestre (`/ordem`).
 
@@ -227,6 +227,19 @@ Este repositório também contém um **native mod para o Horizon launcher** (Min
 
 ---
 
+## 6c. Novidades v0.3
+
+- **Manual do Agente** (`manual_agente`): guia in-game das regras (7 páginas, pt-BR) — clique direito para ler. Feito para substituir livros externos (ex.: Patchouli do mod de referência) sem dependências.
+- **Catalisadores Elementais** (4 blocos): um ritual do mesmo elemento conjurado a até 4 blocos de distância custa **−1 PE**. Medo não tem catalisador — é invocado, não contido.
+- **Frascos Elementais** (4 consumíveis): ao conjurar ritual do mesmo elemento, são consumidos e dão **−2 PE** adicionais (mín. 1).
+- **Bandagem**: cura 1d4+1 PV e estanca a condição **Sangrando**.
+- **Bancada Amaldiçoada**: clique direito com uma arma do mod a marca como amaldiçoada (10% de chance de a maldição vazar para quem a forjou; 2% por acerto de corromper o portador).
+- **Maldições data-driven** (`data/<namespace>/maldicoes/`): Ardente, Lodoso, Insone e Sortuda inclusas; efeitos periódicos (poção/fogo/dano/mensagem); comando `/op maldicao <jogador> listar|add <id>|remover <id>`.
+- **Névoa de Sanidade**: com SAN abaixo de 50% o mundo escurece e a névoa fecha a visão (progressiva, suave).
+- **Grimório** com ícones de elemento por ritual; **Ficha** com selo da classe.
+- **Compatibilidade vanilla**: facas/machados do mod entram nas tags `minecraft:swords`/`axes`/`enchantable/sword`.
+- **Motor Rust (Horizon)** expandido: condições (Abalado/Apavorado/Alquebrado/Desprevenido/Indefeso), dano elemental com resistências/vulnerabilidades/imunidades, NEX por VD e maldições — com testes.
+
 ## 7. Limitações honestas (transparência)
 
 - **Rituais/Ameaças:** são *templates*; os exemplos inclusos são apenas modelos — nenhum conteúdo foi apresentado como oficial do livro.
@@ -241,3 +254,4 @@ Este repositório também contém um **native mod para o Horizon launcher** (Min
 
 - Código: MIT.
 - **Ordem Paranormal RPG** é propriedade de Cellbit/Bloco P — este projeto é uma adaptação *fan-made* das regras v0.2 Beta publicamente disponibilizadas, sem uso de arte ou texto protegido além das mecânicas.
+- **Artes de mods da comunidade** (ícones de ritual, selos, catalisadores, frascos, bandagem, manual, bancada amaldiçoada) são usadas **com crédito** — veja [`CREDITS.md`](CREDITS.md) para a lista completa e a política de remoção. Todo o código é original; mecânicas dos mods de referência (guga, Espiral, ParanormalKillers, Ecos do Outro Lado) foram reimplementadas do zero.

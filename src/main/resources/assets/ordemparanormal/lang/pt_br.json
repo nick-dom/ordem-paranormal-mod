@@ -55,5 +55,21 @@
   "key.ordemparanormal.reacao": "Reação Defensiva",
   "key.ordemparanormal.radial": "Menu de Habilidades",
   "item.ordemparanormal.radio_comunicador": "Rádio Comunicador",
-  "entity.ordemparanormal.paranormal": "Criatura Paranormal"
+  "entity.ordemparanormal.paranormal": "Criatura Paranormal",
+  "item.ordemparanormal.manual_agente": "Manual do Agente",
+  "item.ordemparanormal.bandagem": "Bandagem",
+  "item.ordemparanormal.frasco_elemental_sangue": "Frasco Elemental: Sangue",
+  "item.ordemparanormal.frasco_elemental_morte": "Frasco Elemental: Morte",
+  "item.ordemparanormal.frasco_elemental_conhecimento": "Frasco Elemental: Conhecimento",
+  "item.ordemparanormal.frasco_elemental_energia": "Frasco Elemental: Energia",
+  "block.ordemparanormal.catalisador_sangue": "Catalisador de Sangue",
+  "block.ordemparanormal.catalisador_morte": "Catalisador de Morte",
+  "block.ordemparanormal.catalisador_conhecimento": "Catalisador de Conhecimento",
+  "block.ordemparanormal.catalisador_energia": "Catalisador de Energia",
+  "block.ordemparanormal.bancada_amaldicoada": "Bancada Amaldiçoada",
+  "item.ordemparanormal.catalisador_sangue": "Catalisador de Sangue",
+  "item.ordemparanormal.catalisador_morte": "Catalisador de Morte",
+  "item.ordemparanormal.catalisador_conhecimento": "Catalisador de Conhecimento",
+  "item.ordemparanormal.catalisador_energia": "Catalisador de Energia",
+  "item.ordemparanormal.bancada_amaldicoada": "Bancada Amaldiçoada"
 }

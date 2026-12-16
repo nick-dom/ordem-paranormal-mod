@@ -176,6 +176,173 @@ pub fn gastar_pe(pe_atual: i32, custo: i32, alquebrado: bool) -> Option<i32> {
     if pe_atual < total { None } else { Some(pe_atual - total) }
 }
 
+// ---------- Condições (regra O) ----------
+
+/// Condições que modificam testes, custos e defesa.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Condicoes {
+    pub abalado: bool,      // -2 em testes
+    pub apavorado: bool,    // -5 em testes (substitui Abalado)
+    pub alquebrado: bool,   // +1 PE em habilidades
+    pub desprevenido: bool, // -5 Defesa
+    pub indefeso: bool,     // -10 Defesa
+    pub sangrando: bool,    // 1d6 por rodada
+}
+
+impl Condicoes {
+    /// Penalidade total aplicada a um teste de perícia.
+    pub fn penalidade_teste(&self) -> i32 {
+        if self.apavorado {
+            -5
+        } else if self.abalado {
+            -2
+        } else {
+            0
+        }
+    }
+
+    /// Modificador de Defesa (sempre negativo).
+    pub fn mod_defesa(&self) -> i32 {
+        let mut m = 0;
+        if self.desprevenido { m -= 5; }
+        if self.indefeso { m -= 10; } // acumula: indefeso implica desprevenido na prática
+        m
+    }
+}
+
+/// Teste de perícia com condições aplicadas (wrapper de `resolver_pool`).
+pub fn resolver_pool_cond(
+    valores: &[i32],
+    atributo: i32,
+    bonus: i32,
+    cond: &Condicoes,
+) -> (i32, i32, bool, bool) {
+    let (total, usado, desastre, critico) = resolver_pool(valores, atributo, bonus);
+    (total + cond.penalidade_teste(), usado, desastre, critico)
+}
+
+// ---------- Dano elemental (regra M: resistências/vulnerabilidades) ----------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Elemento {
+    Fisico,
+    Sangue,
+    Morte,
+    Conhecimento,
+    Energia,
+    Medo,
+}
+
+impl Elemento {
+    pub fn de_texto(s: &str) -> Elemento {
+        match s.to_ascii_uppercase().as_str() {
+            "SANGUE" => Elemento::Sangue,
+            "MORTE" => Elemento::Morte,
+            "CONHECIMENTO" => Elemento::Conhecimento,
+            "ENERGIA" => Elemento::Energia,
+            "MEDO" => Elemento::Medo,
+            _ => Elemento::Fisico,
+        }
+    }
+}
+
+/// Resultado do dano após aplicar resistências, vulnerabilidades e imunidades.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DanoFinal {
+    pub valor: i32,
+    pub resistido: bool,
+    pub vulneravel: bool,
+    pub imune: bool,
+}
+
+/// Aplica resistência (reduz `resistencia` pontos, mínimo 1 de dano),
+/// vulnerabilidade (dobra) e imunidade (zera) do elemento.
+pub fn dano_elemental(
+    dano: i32,
+    elemento: Elemento,
+    resistencias: &[(Elemento, i32)],
+    vulnerabilidades: &[Elemento],
+    imunidades: &[Elemento],
+) -> DanoFinal {
+    if imunidades.contains(&elemento) {
+        return DanoFinal { valor: 0, resistido: false, vulneravel: false, imune: true };
+    }
+    let mut valor = dano;
+    let mut resistido = false;
+    for (el, red) in resistencias {
+        if *el == elemento {
+            valor -= red;
+            resistido = true;
+        }
+    }
+    if valor < 1 { valor = 1; } // resiste não anula: fica com 1
+    let vulneravel = vulnerabilidades.contains(&elemento);
+    if vulneravel { valor *= 2; }
+    DanoFinal { valor, resistido, vulneravel, imune: false }
+}
+
+/// NEX sugerido para uma ameaça, pela VD (escalonamento do Cap. 3/4):
+/// VD 1-4 → 5%, VD 5-7 → 20%, VD 8-10 → 40%, VD 11-13 → 65%, VD 14+ → 99%.
+pub fn nex_por_vd(vd: i32) -> i32 {
+    match vd {
+        i32::MIN..=4 => 5,
+        5..=7 => 20,
+        8..=10 => 40,
+        11..=13 => 65,
+        _ => 99,
+    }
+}
+
+// ---------- Maldições (tabela espelho dos JSONs de data/*/maldicoes/) ----------
+
+/// Uma maldição ativa: id lógico + timer em ticks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Maldicao {
+    pub id: &'static str,
+    pub nome: &'static str,
+    pub periodo_ticks: i32,
+    pub timer: i32,
+}
+
+impl Maldicao {
+    pub fn nova(id: &'static str, nome: &'static str, periodo_ticks: i32) -> Self {
+        Maldicao { id, nome, periodo_ticks, timer: 0 }
+    }
+
+    /// Passo de `step` ticks; dispara os efeitos quando completa o período.
+    /// Retorna true quando disparou neste passo.
+    pub fn passo(&mut self, step: i32) -> bool {
+        self.timer += step;
+        if self.timer >= self.periodo_ticks {
+            self.timer = 0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Tabela das maldições embutidas (espelho de data/ordemparanormal/maldicoes/).
+pub fn maldicao_padrao(id: &str) -> Option<Maldicao> {
+    let (nome, periodo) = match id {
+        "ardente" => ("Maldição Ardente", 600),
+        "lodoso" => ("Maldição Lodoso", 600),
+        "insone" => ("Maldição Insone", 1200),
+        "sortuda" => ("Maldição Sortuda (invertida)", 800),
+        _ => return None,
+    };
+    Some(Maldicao::nova(
+        match id {
+            "ardente" => "ardente",
+            "lodoso" => "lodoso",
+            "insone" => "insone",
+            _ => "sortuda",
+        },
+        nome,
+        periodo,
+    ))
+}
+
 // ---------- Hook (mesmo alvo validado do template oficial) ----------
 
 pub fn block_break_message(pos: [i32; 3]) -> String {
@@ -301,5 +468,78 @@ mod tests {
             assert!((1..=20).contains(&x));
             assert_eq!(x, b.d20());
         }
+    }
+
+    #[test]
+    fn condicoes_penalizam_testes_e_defesa() {
+        let mut c = Condicoes::default();
+        assert_eq!(c.penalidade_teste(), 0);
+        assert_eq!(c.mod_defesa(), 0);
+        c.abalado = true;
+        assert_eq!(c.penalidade_teste(), -2);
+        c.apavorado = true; // substitui Abalado
+        assert_eq!(c.penalidade_teste(), -5);
+        c.desprevenido = true;
+        assert_eq!(c.mod_defesa(), -5);
+        c.indefeso = true;
+        assert_eq!(c.mod_defesa(), -15);
+        // Total do teste = maior dado + bônus − penalidade
+        let (t, _, _, _) = resolver_pool_cond(&[17, 3], 2, 5, &c);
+        assert_eq!(t, 17 + 5 - 5);
+    }
+
+    #[test]
+    fn dano_elemental_resistencia_vulnerabilidade_imunidade() {
+        let res = [(Elemento::Energia, 5)];
+        // Resistido: 12 - 5 = 7
+        assert_eq!(
+            dano_elemental(12, Elemento::Energia, &res, &[], &[]),
+            DanoFinal { valor: 7, resistido: true, vulneravel: false, imune: false }
+        );
+        // Resistido a 2: fica com no mínimo 1
+        assert_eq!(
+            dano_elemental(2, Elemento::Energia, &res, &[], &[]).valor,
+            1
+        );
+        // Vulnerável: dobra
+        assert_eq!(
+            dano_elemental(8, Elemento::Medo, &[], &[Elemento::Medo], &[]).valor,
+            16
+        );
+        // Imune: zera
+        let d = dano_elemental(20, Elemento::Morte, &[], &[], &[Elemento::Morte]);
+        assert!(d.imune && d.valor == 0);
+        // Elemento físico sem modificações passa reto
+        assert_eq!(
+            dano_elemental(9, Elemento::Fisico, &res, &[], &[]).valor,
+            9
+        );
+        // Parse de texto dos JSONs
+        assert_eq!(Elemento::de_texto("sangue"), Elemento::Sangue);
+        assert_eq!(Elemento::de_texto("QUALQUER_COISA"), Elemento::Fisico);
+    }
+
+    #[test]
+    fn nex_escala_por_vd() {
+        assert_eq!(nex_por_vd(1), 5);
+        assert_eq!(nex_por_vd(4), 5);
+        assert_eq!(nex_por_vd(6), 20);
+        assert_eq!(nex_por_vd(9), 40);
+        assert_eq!(nex_por_vd(12), 65);
+        assert_eq!(nex_por_vd(14), 99);
+        assert_eq!(nex_por_vd(20), 99);
+    }
+
+    #[test]
+    fn maldicoes_disparam_por_periodo() {
+        let mut m = maldicao_padrao("ardente").unwrap();
+        assert_eq!(m.periodo_ticks, 600);
+        assert!(!m.passo(599));
+        assert!(m.passo(1)); // 600 → dispara e zera
+        assert_eq!(m.timer, 0);
+        assert!(!m.passo(300));
+        assert!(m.passo(600)); // 900 ≥ 600 → dispara
+        assert_eq!(maldicao_padrao("insone").unwrap().periodo_ticks, 1200);
+        assert!(maldicao_padrao("desconhecida").is_none());
     }
 }

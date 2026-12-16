@@ -1,0 +1,10 @@
+{
+  "nome": "Maldição Insone",
+  "elemento": "CONHECIMENTO",
+  "periodo_ticks": 1200,
+  "efeitos": [
+    "effect:minecraft:darkness:0:200",
+    "effect:minecraft:nausea:0:150",
+    "message:Seus olhos não conseguem mais se fechar."
+  ]
+}

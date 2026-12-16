@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "ordemparanormal:bancada_modificacoes"
+    },
+    {
+      "item": "minecraft:soul_sand"
+    },
+    {
+      "item": "minecraft:obsidian"
+    },
+    {
+      "item": "ordemparanormal:frasco_elemental_morte"
+    }
+  ],
+  "result": {
+    "id": "ordemparanormal:bancada_amaldicoada",
+    "count": 1
+  }
+}

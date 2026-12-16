@@ -13,6 +13,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -527,6 +528,43 @@ public final class OPNetwork {
         }
         if (!data.isMestre()) {
             int custo = r.has("custo_pe") ? r.get("custo_pe").getAsInt() : 1;
+            String elemento = r.has("elemento") && r.get("elemento").isJsonPrimitive()
+                    ? r.get("elemento").getAsString().toUpperCase(java.util.Locale.ROOT) : "";
+
+            // Catalisador Elemental (Cap. 3): ritual do mesmo elemento a até 4 blocos → -1 PE
+            boolean catalisador = false;
+            for (net.minecraft.core.BlockPos p : net.minecraft.core.BlockPos.withinManhattan(
+                    player.blockPosition(), 4, 3, 4)) {
+                if (player.level().getBlockState(p).getBlock()
+                        instanceof br.com.ordemparanormal.common.blocks.CatalisadorElementalBlock cat
+                        && cat.elemento().equals(elemento)) {
+                    catalisador = true;
+                    break;
+                }
+            }
+            if (catalisador) {
+                custo = Math.max(1, custo - 1);
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                        "§7[OP] Catalisador de §d" + elemento + "§7 reduz o custo para §e" + custo + " PE§7."));
+            }
+
+            // Frasco Elemental (consumível): elemento igual → -2 PE adicionais (mín. 1)
+            if (!elemento.isEmpty()) {
+                String frascoId = "frasco_elemental_" + elemento.toLowerCase(java.util.Locale.ROOT);
+                for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+                    ItemStack s = player.getInventory().getItem(slot);
+                    if (!s.isEmpty() && net.minecraft.core.registries.BuiltInRegistries.ITEM
+                            .getKey(s.getItem()).getPath().equals(frascoId)) {
+                        s.shrink(1);
+                        custo = Math.max(1, custo - 2);
+                        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                                "§7[OP] Frasco Elemental de §d" + elemento + "§7 consumido — custo: §e"
+                                        + custo + " PE§7."));
+                        break;
+                    }
+                }
+            }
+
             if (!data.trySpendPe(custo)) {
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
                         "§c[OP] PE insuficiente (" + custo + ")."));
