@@ -1,0 +1,11 @@
+# Manifesto do content mod para o Horizon Launcher (.hmod — sem código, só dados e assets).
+# O jogo em Rust do Horizon não executa Java/NeoForge; este pacote carrega o conteúdo
+# (texturas, lang, receitas, tags, loot, rituais, ameaças e maldições em JSON).
+[mod]
+id = "ordemparanormal"
+version = "0.3.0"
+name = "Ordem Paranormal RPG"
+description = "Conteúdo do Ordem Paranormal RPG v0.3 (assets e dados). As regras rodam no native mod (horizon-native-mods) e no mod Java/NeoForge."
+authors = "Calipse Cruz"
+license = "MIT"
+priority = 100

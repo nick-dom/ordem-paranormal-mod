@@ -240,6 +240,14 @@ Este repositório também contém um **native mod para o Horizon launcher** (Min
 - **Compatibilidade vanilla**: facas/machados do mod entram nas tags `minecraft:swords`/`axes`/`enchantable/sword`.
 - **Motor Rust (Horizon)** expandido: condições (Abalado/Apavorado/Alquebrado/Desprevenido/Indefeso), dano elemental com resistências/vulnerabilidades/imunidades, NEX por VD e maldições — com testes.
 
+### Content mod do Horizon (`.hmod`)
+
+O `ordemparanormal-0.3.0.hmod` (raiz do repo / ZIP) é o **mod de conteúdo** para a aba
+**Mods** do Horizon: manifesto `horizon-mod.toml` + `assets/` + `data/` (texturas, lang,
+receitas, tags, loot, rituais, ameaças e maldições). Copie para
+`AppData\Roaming\horizon\instances\<instância>\horizon-mods\`. O motor de regras
+continua no **native mod** (`horizon-native-mods\*.hnmod`), que o launcher compila.
+
 ## 7. Limitações honestas (transparência)
 
 - **Rituais/Ameaças:** são *templates*; os exemplos inclusos são apenas modelos — nenhum conteúdo foi apresentado como oficial do livro.
