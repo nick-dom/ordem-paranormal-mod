@@ -27,14 +27,14 @@ pub struct Ficha {
     pub attrs: [i32; 5],
     /// NEX em percentual: 5 a 99.
     pub nex: i32,
-    /// Graus de treinamento por perícia (0..=3).
-    pub pericias: Vec<i32>,
+    /// Graus de treinamento por perícia (0..=3), na ordem de Skill do mod Java (28).
+    pub pericias: [i32; 28],
     /// Bônus de Proteção de equipamento (leve +5, pesada +10, escudo +2).
     pub protecao: i32,
 }
 
 impl Ficha {
-    pub fn novo(classe: Classe, attrs: [i32; 5], nex: i32, pericias: Vec<i32>, protecao: i32) -> Self {
+    pub fn novo(classe: Classe, attrs: [i32; 5], nex: i32, pericias: [i32; 28], protecao: i32) -> Self {
         Ficha { classe, attrs, nex: nex.clamp(5, 99), pericias, protecao }
     }
 
@@ -110,7 +110,7 @@ impl Ficha {
 
     /// Bônus de perícia pelo grau de treinamento.
     pub fn bonus_pericia(&self, pericia: usize) -> i32 {
-        TREINAMENTO_BONUS[*self.pericias.get(pericia).unwrap_or(&0) as usize]
+        TREINAMENTO_BONUS[self.pericias.get(pericia).copied().unwrap_or(0) as usize]
     }
 
     /// Dano Massivo: teste de Fortitude DT 15 + 2 a cada 10 pontos de dano
@@ -153,7 +153,7 @@ impl Rng {
 /// Retorna (total, valor_usado, desastre (1 natural no dado usado), critico (20 natural)).
 pub fn resolver_pool(valores: &[i32], atributo: i32, bonus: i32) -> (i32, i32, bool, bool) {
     let atributo_zero = atributo == 0 || valores.len() <= 1;
-    let (usado, idx) = if atributo_zero {
+    let (usado, _idx) = if atributo_zero {
         valores.iter().enumerate().min_by_key(|(_, v)| **v).map(|(i, v)| (*v, i)).unwrap_or((0, 0))
     } else {
         valores.iter().enumerate().max_by_key(|(_, v)| **v).map(|(i, v)| (*v, i)).unwrap_or((0, 0))
@@ -185,13 +185,12 @@ pub fn block_break_message(pos: [i32; 3]) -> String {
 
 fn vigor_demonstrativo() -> String {
     // Ficha de demonstração (o motor completo fica exposto para integração futura).
-    let ficha = Ficha::novo(
-        Classe::Especialista,
-        [2, 1, 3, 1, 2],
-        20,
-        vec![1, 0, 2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0],
-        5,
-    );
+    let mut pericias = [0i32; 28];
+    pericias[0] = 1;
+    pericias[2] = 2;
+    pericias[4] = 1;
+    pericias[7] = 1;
+    let ficha = Ficha::novo(Classe::Especialista, [2, 1, 3, 1, 2], 20, pericias, 5);
     let mut rng = Rng::nova(0x4F52_4445_4D21);
     let (total, dado, desastre, critico) = testar_pericia(&ficha, &mut rng, 4, 4); // VIG / Vigor
     format!(
@@ -211,8 +210,12 @@ mod tests {
     use super::*;
 
     fn ficha_padrao() -> Ficha {
-        Ficha::novo(Classe::Combatente, [2, 2, 1, 1, 3], 5,
-                    vec![1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 5)
+        Ficha::novo(Classe::Combatente, [2, 2, 1, 1, 3], 5, {
+            let mut p = [0i32; 28];
+            p[0] = 1;
+            p[3] = 1;
+            p
+        }, 5)
     }
 
     #[test]
@@ -236,8 +239,8 @@ mod tests {
 
     #[test]
     fn ocultista_e_especialista_diferem() {
-        let o = Ficha::novo(Classe::Ocultista, [1, 1, 1, 1, 1], 5, vec![], 0);
-        let e = Ficha::novo(Classe::Especialista, [1, 1, 1, 1, 1], 5, vec![], 0);
+        let o = Ficha::novo(Classe::Ocultista, [1, 1, 1, 1, 1], 5, [0i32; 28], 0);
+        let e = Ficha::novo(Classe::Especialista, [1, 1, 1, 1, 1], 5, [0i32; 28], 0);
         assert_eq!(o.pv_max(), 13);
         assert_eq!(e.pv_max(), 17);
         assert_eq!(o.san_max(), 20);
