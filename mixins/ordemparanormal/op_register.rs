@@ -50,6 +50,13 @@ fn registrar_comandos(commands: &mut Vec<NativeCommand>) {
         "o acalmar <jogador:word>",
         "o npc <acao:word>",
         "o painel",
+        // v1.1: HUD configurável, iniciativa da mesa e manual
+        "ordem hud <modo:word>",
+        "ordem hud <modo:word> <escala:word>",
+        "o hud <modo:word>",
+        "ordem iniciativa",
+        "o iniciativa",
+        "ordem manual <pagina:integer>",
     ] {
         commands.push(NativeCommand::new(uso));
     }

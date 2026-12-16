@@ -205,6 +205,26 @@ fn executar_comando(
             *ran = true;
             return;
         }
+        "iniciativa" => {
+            // Rolagem de iniciativa de TODOS os conectados (cena de combate).
+            let mut ordem: Vec<(String, i32)> = Vec::new();
+            for (u, nome, us) in &online {
+                let semente = u.wrapping_mul(0x9E37_79B9) ^ jogo::semente_atual() as u128;
+                let total = jogo::rolar_iniciativa(us, semente as u64);
+                ordem.push((nome.clone(), total));
+            }
+            jogo::iniciativa_definir(ordem.clone());
+            let lista: Vec<String> = ordem
+                .iter()
+                .map(|(n, v)| format!("{} → {}", n, v))
+                .collect();
+            let msg = Text::literal(format!("Iniciativa: {}", lista.join(" | ")));
+            for (u, _, _) in &online {
+                game.native_tell(*u, msg.clone());
+            }
+            *ran = true;
+            return;
+        }
         "kit" => {
             let Some(kit) = alvo else {
                 game.native_tell(player.uuid, Text::literal("Uso: /o kit <recruta|operador|especial>"));

@@ -438,7 +438,7 @@ pub mod jogo {
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicU64, AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicBool, AtomicU8, Ordering};
 
     /// As 28 perícias v0.2 (Tabela 2.1), na ordem do array `Ficha.pericias`
     /// (mesma ordem do enum Skill do mod Java).
@@ -819,7 +819,14 @@ pub mod jogo {
     static ESTADOS: Mutex<Option<HashMap<String, Estado>>> = Mutex::new(None);
     static CARREGADOS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
     static ULTIMO: Mutex<Option<String>> = Mutex::new(None);
-    static HUD_LIGADO: AtomicBool = AtomicBool::new(false);
+    /// Modo da HUD: 0 = completa, 1 = compacta, 2 = oculta (tecla K cicla).
+    static HUD_MODO: AtomicU8 = AtomicU8::new(0);
+    /// Escala da HUD em décimos de porcentagem: 10 = 100%, 12 = 120%, 15 = 150%.
+    static HUD_ESCALA: AtomicU8 = AtomicU8::new(10);
+    /// Ordem de iniciativa da cena de combate (nome, total), melhor primeiro.
+    static INICIATIVA: Mutex<Vec<(String, i32)>> = Mutex::new(Vec::new());
+    /// Último teste rolado com destaque (perícia, d20, segundo do tick).
+    static ULTIMO_TESTE: Mutex<Option<(String, i32, u64)>> = Mutex::new(None);
     static MESTRE: AtomicBool = AtomicBool::new(false);
     static WIZARDS: Mutex<Option<HashMap<String, Wizard>>> = Mutex::new(None);
     static ATIVO: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -1019,15 +1026,103 @@ pub mod jogo {
 
     // ----- HUD de status (tecla K alterna; desenhado pelo hook `hud`) -----
 
-    /// Tecla de ficha pressionada no jogo (client-side): alterna o HUD.
+    /// Tecla K pressionada no jogo (client-side): cicla completa → compacta → oculta.
     pub fn hud_alternar() -> bool {
-        let novo = !HUD_LIGADO.load(Ordering::Relaxed);
-        HUD_LIGADO.store(novo, Ordering::Relaxed);
-        novo
+        let novo = (HUD_MODO.load(Ordering::Relaxed) + 1) % 3;
+        HUD_MODO.store(novo, Ordering::Relaxed);
+        novo != 2
     }
 
     pub fn hud_ligado() -> bool {
-        HUD_LIGADO.load(Ordering::Relaxed)
+        HUD_MODO.load(Ordering::Relaxed) != 2
+    }
+
+    /// 0 = completa, 1 = compacta, 2 = oculta.
+    pub fn hud_modo() -> u8 {
+        HUD_MODO.load(Ordering::Relaxed)
+    }
+
+    /// Escala da HUD em porcentagem (100, 120, 150…).
+    pub fn hud_escala() -> u32 {
+        HUD_ESCALA.load(Ordering::Relaxed) as u32 * 10
+    }
+
+    /// Define a escala da HUD (50–200%); aceita "maior"/"menor" para ciclar.
+    pub fn hud_escala_definir(v: &str) -> u32 {
+        let atual = HUD_ESCALA.load(Ordering::Relaxed);
+        let novo = match v {
+            "maior" => (atual + 2).min(20),
+            "menor" => atual.saturating_sub(2).max(5),
+            other => other
+                .trim_end_matches('%')
+                .parse::<u32>()
+                .map(|p| ((p / 10) as u8).clamp(5, 20))
+                .unwrap_or(atual),
+        };
+        HUD_ESCALA.store(novo, Ordering::Relaxed);
+        novo as u32 * 10
+    }
+
+    /// Ordem de iniciativa (melhor primeiro). Zerada ao encerrar a cena.
+    pub fn iniciativa_definir(ordem: Vec<(String, i32)>) {
+        let mut o = ordem;
+        o.sort_by(|a, b| b.1.cmp(&a.1));
+        *INICIATIVA.lock().unwrap_or_else(|e| e.into_inner()) = o;
+    }
+
+    pub fn iniciativa_lista() -> Vec<(String, i32)> {
+        INICIATIVA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Semente atual do RNG do jogo (para rolagens fora do runtime).
+    pub fn semente_atual() -> u64 {
+        SEMENTE.load(Ordering::Relaxed)
+    }
+
+    /// d20 + bônus de iniciativa (rolagem feita dentro do runtime).
+    pub fn rolar_iniciativa(uuid: &str, semente: u64) -> i32 {
+        let mut rng = Rng::nova(semente);
+        rng.d20() + bonus_iniciativa(uuid)
+    }
+
+    /// Bônus total de Iniciativa do agente (atributo + treinamento + trilha + buffs).
+    pub fn bonus_iniciativa(uuid: &str) -> i32 {
+        let e = estado_de(uuid);
+        if !e.ficha_criada {
+            return 0;
+        }
+        let Some(p) = PERICIAS.iter().position(|x| *x == "iniciativa") else {
+            return 0;
+        };
+        e.ficha.attrs[PERICIA_ATRIBUTO[p]]
+            + e.ficha.bonus_pericia(p)
+            + e.bonus_trilha("iniciativa")
+            + e.buff_pericia(p)
+    }
+
+    /// Registra o último teste rolado (a HUD destaca 20/1 natural por 3 s).
+    pub fn registrar_teste(pericia: &str, dado: i32) {
+        let seg = SEGUNDOS.load(Ordering::Relaxed);
+        *ULTIMO_TESTE.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((pericia.to_string(), dado, seg));
+    }
+
+    /// Destaque vivo (menos de 3 s): Some((perícia, dado)) em 20/1 natural.
+    pub fn teste_destaque() -> Option<(String, i32)> {
+        let guard = ULTIMO_TESTE.lock().unwrap_or_else(|e| e.into_inner());
+        let (per, dado, seg) = guard.as_ref()?;
+        if *dado != 20 && *dado != 1 {
+            return None;
+        }
+        let agora = SEGUNDOS.load(Ordering::Relaxed);
+        if agora.saturating_sub(*seg) < 3 {
+            Some((per.clone(), *dado))
+        } else {
+            None
+        }
     }
 
     /// As linhas do HUD de status. Sem ficha criada, ensina os comandos.
@@ -1184,6 +1279,7 @@ pub mod jogo {
     ) -> (Msg, i32) {
         let (total, dado, desastre, critico) =
             super::testar_pericia(&e.ficha, rng, PERICIA_ATRIBUTO[p], p);
+        registrar_teste(PERICIAS.get(p).copied().unwrap_or("?"), dado);
         let bonus = e.ficha.bonus_pericia(p)
             + e.condicoes.penalidade_teste()
             + e.buff_pericia(p)
@@ -2406,6 +2502,42 @@ pub mod jogo {
                 None => trilha_listar(uuid),
                 Some(id) => trilha_escolher(uuid, id),
             },
+            "hud" => match args.first().copied() {
+                None => vec![Msg::info(format!(
+                    "HUD {} | Escala {}%. Use: /ordem hud <completa|compacta|oculta> [escala%]",
+                    match hud_modo() {
+                        0 => "completa",
+                        1 => "compacta",
+                        _ => "oculta",
+                    },
+                    hud_escala()
+                ))],
+                Some("completa") | Some("compacta") | Some("oculta") => {
+                    if let Some(v) = args.get(1).copied() {
+                        hud_escala_definir(v);
+                    }
+                    HUD_MODO.store(
+                        match args.first().copied().unwrap_or("") {
+                            "completa" => 0,
+                            "compacta" => 1,
+                            _ => 2,
+                        },
+                        Ordering::Relaxed,
+                    );
+                    vec![Msg::ok(format!(
+                        "HUD: {} (escala {}%).",
+                        args.first().copied().unwrap_or("completa"),
+                        hud_escala()
+                    ))]
+                }
+                Some("maior") | Some("menor") => {
+                    let p = hud_escala_definir(args.first().copied().unwrap_or(""));
+                    vec![Msg::info(format!("Escala da HUD: {}%.", p))]
+                }
+                Some(_) => vec![Msg::erro(
+                    "Uso: /ordem hud <completa|compacta|oculta|maior|menor> [escala%]",
+                )],
+            },
             "cena" => cena_definir(args.first().copied().unwrap_or("fim")),
             "membrana" => membrana_definir(args.first().copied().unwrap_or("estavel")),
             "manual" => manual_pagina(
@@ -2560,6 +2692,9 @@ pub mod jogo {
             )];
         }
         *CENA.lock().unwrap_or_else(|e| e.into_inner()) = tipo.to_string();
+        if tipo == "fim" || tipo == "interludio" {
+            iniciativa_definir(Vec::new());
+        }
         match tipo {
             "investigacao" => vec![Msg::novo(
                 "CENA DE INVESTIGAÇÃO (Urgência): o tempo corre — -2 em testes que o mestre julgar demorados.",
@@ -3370,13 +3505,13 @@ pub mod jogo {
 
     /// Manual do Agente: tutorial navegável (4 páginas).
     pub fn manual_pagina(p: i32) -> Vec<Msg> {
-        let p = p.clamp(1, 4);
+        let p = p.clamp(1, 5);
         let nav = |atual: i32| -> Vec<Msg> {
-            let mut v = vec![Msg::novo(format!("— Página {}/4 —", atual)).cor(0xAAAAAA)];
+            let mut v = vec![Msg::novo(format!("— Página {}/5 —", atual)).cor(0xAAAAAA)];
             if atual > 1 {
                 v.push(Msg::dica("[< Anterior]").botao(format!("/ordem manual {}", atual - 1), "Página anterior"));
             }
-            if atual < 4 {
+            if atual < 5 {
                 v.push(Msg::dica("[Próxima >]").botao(format!("/ordem manual {}", atual + 1), "Próxima página"));
             }
             v
@@ -3407,13 +3542,21 @@ pub mod jogo {
                 Msg::info("Prestar Ajuda: +2 na rolagem de um aliado (/o hab ajuda)."),
                 Msg::dica("[Descanso]").botao("/ordem descanso", "Interlúdio completo"),
             ],
-            _ => vec![
+            4 => vec![
                 Msg::novo("RITUAIS & SANIDADE").cor(0xFFAA00),
                 Msg::info("Grimório: /ordem grimorio — rituais clicáveis por elemento."),
                 Msg::info("Custo do Paranormal: todo ritual rola Ocultismo DT 20 + custo; falha queima SAN (margem 5+: -1 SAN máx)."),
                 Msg::info("SAN < 50%: sussurros e sombras. SAN < 25%: passos falsos e paranoia. SAN 0: Enlouquecendo (18 s para Acalmar)."),
                 Msg::info("Maldições (ardente, insone, lodoso, sortuda): efeitos permanentes com lado bom e ruim."),
                 Msg::dica("[Abrir Grimório]").botao("/ordem grimorio", "Lista de rituais"),
+            ],
+            _ => vec![
+                Msg::novo("CRÉDITOS & RECURSOS").cor(0xFFAA00),
+                Msg::info("Ordem Paranormal RPG (v0.2 Beta): sistema de Cellbit/Ordem Paranormal — este mod é uma adaptação de fã, sem fins lucrativos."),
+                Msg::info("Arte, texturas, sons de interface e código do mod: originais, criados para este projeto."),
+                Msg::info("Rituais, ameaças e origens: JSON extensível em data/ordemparanormal/ (modelos inclusos)."),
+                Msg::info("Modpack recomendado (atmosfera): AmbientSounds, EnhancedVisuals, Voice Chat, Gamma, Fog Control, Nocturne, Dynamic FPS — veja CREDITS.md no projeto para autores e licenças."),
+                Msg::info("HUD v1.1: tecla K alterna completa/compacta/oculta; /ordem hud escala <pct>."),
             ],
         };
         v.extend(nav(p));
@@ -3531,7 +3674,12 @@ pub mod jogo {
 
         #[test]
         fn hud_mostra_a_ficha_do_ultimo_comando() {
+            let _guard = GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let u = uuid("fernanda");
+            // Parte do modo conhecido (a HUD é estática global).
+            while HUD_MODO.load(Ordering::Relaxed) != 0 {
+                hud_alternar();
+            }
             hud_alternar();
             assert!(hud_ligado());
             comando(&u, "Fernanda", "ordem ficha");
@@ -4466,6 +4614,56 @@ mod tests_v10 {
         assert_eq!(jogo::multiplicador_elemental("MORTE", "SANGUE"), 2.0);
         assert_eq!(jogo::multiplicador_elemental("SANGUE", "SANGUE"), 1.0);
     }
+
+    #[test]
+    fn hud_modos_e_escala() {
+        let _g = com_diretorio();
+        // Parte do modo conhecido (a HUD é estática global).
+        while jogo::hud_modo() != 0 {
+            let _ = jogo::hud_alternar();
+        }
+        // ciclo completa → compacta → oculta → completa
+        let _ = jogo::hud_alternar();
+        assert!(jogo::hud_ligado());
+        assert_eq!(jogo::hud_modo(), 1);
+        let _ = jogo::hud_alternar();
+        assert!(!jogo::hud_ligado());
+        assert_eq!(jogo::hud_modo(), 2);
+        let _ = jogo::hud_alternar();
+        assert_eq!(jogo::hud_modo(), 0);
+        // escala: parse direto, ciclos e limites
+        assert_eq!(jogo::hud_escala_definir("150%"), 150);
+        assert_eq!(jogo::hud_escala(), 150);
+        assert_eq!(jogo::hud_escala_definir("maior"), 170);
+        assert_eq!(jogo::hud_escala_definir("menor"), 150);
+        for _ in 0..20 {
+            jogo::hud_escala_definir("maior");
+        }
+        assert!(jogo::hud_escala() <= 200);
+    }
+
+    #[test]
+    fn iniciativa_ordena_e_destaque_de_teste() {
+        let _g = com_diretorio();
+        jogo::iniciativa_definir(vec![
+            ("Bia".to_string(), 8),
+            ("Ana".to_string(), 19),
+            ("Ciro".to_string(), 12),
+        ]);
+        let ordem = jogo::iniciativa_lista();
+        assert_eq!(ordem[0].0, "Ana");
+        assert_eq!(ordem[2].0, "Bia");
+        // pop-up de teste: 20 natural entra, 7 não entra
+        jogo::registrar_teste("percepcao", 7);
+        assert!(jogo::teste_destaque().is_none());
+        jogo::registrar_teste("luta", 20);
+        assert_eq!(jogo::teste_destaque(), Some(("luta".to_string(), 20)));
+        jogo::registrar_teste("ocultismo", 1);
+        assert_eq!(jogo::teste_destaque(), Some(("ocultismo".to_string(), 1)));
+        jogo::iniciativa_definir(Vec::new());
+        assert!(jogo::iniciativa_lista().is_empty());
+    }
+
 
     #[test]
     fn trilha_aplica_bonus_e_exige_nex() {

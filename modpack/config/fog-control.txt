@@ -1,0 +1,7 @@
+# Simple Fog Control (ez-ok, MIT) — névoa de investigação.
+# Options -> Mods -> Simple Fog Control
+fog_terra = true
+inicio = 24          # blocos onde a névoa começa
+fim = 96             # blocos onde encerra
+densidade_noite = alta
+espessura_caverna = alta

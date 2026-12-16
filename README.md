@@ -1,4 +1,4 @@
-# Ordem Paranormal RPG — Mod Horizon v1.0.0
+# Ordem Paranormal RPG — Mod Horizon v1.1.0
 
 Adaptação do sistema **Ordem Paranormal RPG (v0.2 Beta — Capítulos 1 a 4)** para o **Horizon 26.3** com lógica nativa em **Rust** (`.hnmod` via horizon-mixins) + conteúdo (`.hmod`: itens, blocos, receitas, rituais, ameaças, traduções pt-BR/en-US).
 
@@ -21,7 +21,9 @@ A HUD do mod (tecla **K**) só aparece para quem está com o build nativo instal
 
 | Tecla | Função |
 |---|---|
-| **K** | HUD de status: PV/PE/SAN/PP, NEX, carga (atual/máx), munição da arma equipada, cena ativa, nível da Membrana, condições, MORRENDO/ENLOUQUECENDO e reação |
+| **K** | HUD temática: cicla **Completa → Compacta → Oculta**. Completa: barras gráficas animadas de PV (pulsa quando Machucado), PE e SAN (estática visual abaixo de 50%/25%) com texturas próprias, defesa, carga, munição, reação e ícones de condições; barra de cena/iniciativa no topo; pop-up de 20/1 natural |
+| `/ordem hud <completa\|compacta\|oculta\|maior\|menor> [escala%]` | Configura modo e escala da HUD (50–200%) |
+| `/ordem iniciativa` (ou `/o iniciativa`) | Rola iniciativa de todos os conectados e exibe a ordem na barra de combate |
 | **C** | Ficha Interativa: 28 perícias clicáveis (rolam o teste na hora), habilidades de origem/classe/trilha, grimório e ações co-op (estabilizar/acalmar) |
 | **G** | Reação Defensiva: postura de 1,5 s (cooldown 1 rodada) — **Bloqueio** (RD = Fortitude, melee) ou **Esquiva** (Reflexos, projétil) |
 
@@ -84,7 +86,22 @@ Tutorial navegável em 4 páginas (chat clicável): atributos/classes/ficha → 
 
 ---
 
-## 7. Desenvolvimento
+## 7. Modpack recomendado (atmosfera)
+
+A pasta [`modpack/`](modpack/README.md) traz a curadoria de mods do catálogo oficial do
+Horizon (Autores e licenças em [`CREDITS.md`](CREDITS.md)): EnhancedVisuals (sangue e
+batimentos), AmbientSounds, Sound Physics Remastered, Nocturne (shader), Gamma, Fog
+Control, Voice Chat (mesa), Zoom, Dynamic FPS e otimizações — com presets de config em
+`modpack/config/` e verificador em `modpack/verificar.py`.
+
+## 8. Créditos e licenças
+
+Cada asset e mod de terceiros está listado com autor, fonte, licença e modificações em
+[`CREDITS.md`](CREDITS.md). Todas as texturas/sons do mod são originais; o sistema é
+adaptação de fã não-oficial de Ordem Paranormal RPG (Cellbit). No jogo: Manual do Agente
+→ página 5.
+
+## 9. Desenvolvimento
 
 ```bash
 # testes unitários (56)

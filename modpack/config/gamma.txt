@@ -1,0 +1,4 @@
+# Gamma (qwinterx, MIT) — valores-alvo da sessão padrão da Ordem.
+# Options -> Mods -> Gamma
+brilho = 25          # % (0 = escuro total; vanilla = 100)
+transicao_suave = true

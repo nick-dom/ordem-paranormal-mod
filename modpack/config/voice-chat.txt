@@ -1,0 +1,5 @@
+# Voice Chat (JKearnsl, MIT) — mesa de RPG por proximidade.
+# Options -> Mods -> Voice Chat
+raio_proximidade = 24       # blocos
+atenuacao = suave
+microfone_com_push = false  # voz sempre aberta dentro do raio
