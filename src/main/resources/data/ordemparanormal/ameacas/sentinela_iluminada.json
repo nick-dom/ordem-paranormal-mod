@@ -1,0 +1,12 @@
+{
+  "id": "ordemparanormal:sentinela_iluminada",
+  "nome": "Sentinela Iluminada",
+  "entidade": "minecraft:wither_skeleton",
+  "pv": 40,
+  "defesa": 18,
+  "vd": 8,
+  "presenca_perturbadora": {
+    "dt_vontade": 18,
+    "dano_sanidade": "1d6"
+  }
+}

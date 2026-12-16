@@ -1,7 +1,7 @@
 id = "ordemparanormal"
 name = "Ordem Paranormal RPG"
-version = "0.3.1"
-description = "Conteudo do Ordem Paranormal RPG v0.3.1: blocos, itens e aba criativa declarados no formato do Horizon (data/ordemparanormal/horizon/). assets e dados (texturas, lang, receitas, tags, loot, rituais, ameacas e maldicoes)."
+version = "0.4.0"
+description = "Conteudo do Ordem Paranormal RPG v0.4.0 (11 rituais, 5 ameacas, maldicoes): blocos, itens e aba criativa declarados no formato do Horizon (data/ordemparanormal/horizon/). assets e dados (texturas, lang, receitas, tags, loot, rituais, ameacas e maldicoes)."
 authors = ["Calipse Cruz"]
 # A content mod: blocks, items and mob effects from data/ and assets/, no code (API 0.2).
 api = "0.2"

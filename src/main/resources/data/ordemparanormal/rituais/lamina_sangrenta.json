@@ -1,0 +1,14 @@
+{
+  "id": "ordemparanormal:lamina_sangrenta",
+  "nome": "Lâmina Sangrenta",
+  "elemento": "SANGUE",
+  "circulo": 1,
+  "custo_pe": 3,
+  "execucao": "PADRAO",
+  "alcance": "12 blocos",
+  "alvo": "-",
+  "duracao": "INSTANTANEA",
+  "resistencia": "NENHUMA",
+  "descricao": "Corta o alvo com sangue condensado",
+  "acao_script": "dano:1d8:SANGUE"
+}

@@ -1,11 +1,16 @@
 [package]
 name = "ordemparanormal-horizon"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
-description = "Ordem Paranormal RPG v0.3.1 — native Horizon Mixins mod: motor de dados + comandos /op, uso de itens (bandagem, cicatrizante, frascos), HUD de status (tecla K)"
+description = "Ordem Paranormal RPG v0.4.0 — native Horizon Mixins mod: fichas persistentes em JSON, assistente clicável, rituais executáveis, armas de fogo/brancas, ameaças e tick de servidor"
 
 [lib]
 # Esta mesma fonte é injetada como módulo crate::game::ordemparanormal pelo horizon-mixins.
 path = "mixins/ordemparanormal/runtime.rs"
+
+# Mesmas versões já em cache no cargo do Horizon Launcher (build 100% offline).
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.151"

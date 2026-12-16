@@ -1,0 +1,12 @@
+{
+  "id": "ordemparanormal:devorador_de_fosso",
+  "nome": "Devorador de Fosso",
+  "entidade": "minecraft:spider",
+  "pv": 24,
+  "defesa": 15,
+  "vd": 4,
+  "presenca_perturbadora": {
+    "dt_vontade": 14,
+    "dano_sanidade": "1d6"
+  }
+}

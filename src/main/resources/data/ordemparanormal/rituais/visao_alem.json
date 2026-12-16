@@ -1,0 +1,14 @@
+{
+  "id": "ordemparanormal:visao_além",
+  "nome": "Visão Além-Véu",
+  "elemento": "CONHECIMENTO",
+  "circulo": 2,
+  "custo_pe": 4,
+  "execucao": "PADRAO",
+  "alcance": "pessoal",
+  "alvo": "-",
+  "duracao": "INSTANTANEA",
+  "resistencia": "NENHUMA",
+  "descricao": "Percebe o Outro Lado: +5 em Ocultismo por 2 min",
+  "acao_script": "buff:ocultismo:5:2400"
+}

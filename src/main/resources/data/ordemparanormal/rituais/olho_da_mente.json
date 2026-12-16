@@ -1,0 +1,14 @@
+{
+  "id": "ordemparanormal:olho_da_mente",
+  "nome": "Olho da Mente",
+  "elemento": "CONHECIMENTO",
+  "circulo": 1,
+  "custo_pe": 2,
+  "execucao": "PADRAO",
+  "alcance": "pessoal",
+  "alvo": "-",
+  "duracao": "INSTANTANEA",
+  "resistencia": "NENHUMA",
+  "descricao": "Visão expandida: +5 em Investigação por 2 min",
+  "acao_script": "buff:investigacao:5:2400"
+}

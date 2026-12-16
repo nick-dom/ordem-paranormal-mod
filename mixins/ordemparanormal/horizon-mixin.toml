@@ -1,6 +1,6 @@
 [mod]
 id = "ordemparanormal"
-version = "0.3.1"
+version = "0.4.0"
 priority = 100
 
 [compatibility]
@@ -12,6 +12,13 @@ id = "runtime"
 file = "crates/horizon-client/src/game.rs"
 name = "ordemparanormal"
 source = "runtime.rs"
+
+# Funções compartilhadas dos helpers (injetado dentro de native_hooks.rs)
+[[module]]
+id = "op-util"
+file = "crates/horizon-client/src/game/native_hooks.rs"
+name = "ordemparanormal_util"
+source = "op_util.rs"
 
 [[injection]]
 id = "before-break"
@@ -42,7 +49,7 @@ bindings = [
     { name = "ran", ty = "&mut bool", value = "ran" },
 ]
 
-# Uso de itens (API 13)
+# Uso de itens, armas de fogo e granadas (API 13)
 [[injection]]
 id = "op-usar-item"
 kind = "HEAD"
@@ -53,6 +60,69 @@ bindings = [
     { name = "game", ty = "&mut Game", value = "self" },
     { name = "stack", ty = "&ItemStack", value = "stack" },
     { name = "claimed", ty = "&mut bool", value = "claimed" },
+]
+
+# Tick do servidor: maldições, condições, lanterna UV e auto-save
+[[injection]]
+id = "op-tick"
+kind = "HEAD"
+hook = "tick"
+hook_version = 1
+helper = "op_tick.rs"
+bindings = [{ name = "game", ty = "&mut Game", value = "self" }]
+
+# Login/logout: carrega/salva a ficha em disco
+[[injection]]
+id = "op-entrar"
+kind = "HEAD"
+hook = "player_logged_in"
+hook_version = 1
+helper = "op_join.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "player", ty = "u128", value = "player" },
+    { name = "name", ty = "&str", value = "name" },
+]
+
+[[injection]]
+id = "op-sair"
+kind = "HEAD"
+hook = "player_logged_out"
+hook_version = 1
+helper = "op_leave.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "player", ty = "u128", value = "player" },
+    { name = "name", ty = "&str", value = "name" },
+]
+
+# Clique direito em bloco: pista (investigação) e bancada de modificações
+[[injection]]
+id = "op-bloco"
+kind = "HEAD"
+hook = "right_click_block"
+hook_version = 1
+helper = "op_bloco.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "pos", ty = "[i32;3]", value = "pos" },
+    { name = "face", ty = "[i32;3]", value = "face" },
+    { name = "canceled", ty = "&mut bool", value = "canceled" },
+]
+
+# Golpe corpo a corpo: FOR + arma + 1d4
+[[injection]]
+id = "op-ataque"
+kind = "HEAD"
+hook = "attack_entity"
+hook_version = 1
+helper = "op_ataque.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "entity", ty = "i32", value = "entity" },
+    { name = "kind", ty = "&str", value = "kind" },
+    { name = "pos", ty = "[f64;3]", value = "pos" },
+    { name = "canceled", ty = "&mut bool", value = "canceled" },
 ]
 
 # Tecla K alterna o HUD de status
