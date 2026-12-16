@@ -1,10 +1,10 @@
 [package]
 name = "ordemparanormal-horizon"
-version = "0.2.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
-description = "Ordem Paranormal RPG v0.2 Beta — native Horizon Mixins mod (motor de dados: ficha, perícias, d20 pools, PV/PE/SAN, patentes)"
+description = "Ordem Paranormal RPG v0.3.1 — native Horizon Mixins mod: motor de dados + comandos /op, uso de itens (bandagem, cicatrizante, frascos), HUD de status (tecla K)"
 
 [lib]
 # Esta mesma fonte é injetada como módulo crate::game::ordemparanormal pelo horizon-mixins.

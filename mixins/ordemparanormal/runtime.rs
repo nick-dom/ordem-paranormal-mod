@@ -311,6 +311,7 @@ impl Maldicao {
 
     /// Passo de `step` ticks; dispara os efeitos quando completa o período.
     /// Retorna true quando disparou neste passo.
+    #[allow(dead_code, reason = "usado pelos testes e por passos futuros de tick")]
     pub fn passo(&mut self, step: i32) -> bool {
         self.timer += step;
         if self.timer >= self.periodo_ticks {
@@ -372,6 +373,649 @@ pub fn before_break(pos: [i32; 3]) {
     eprintln!("{}", block_break_message(pos));
 }
 
+// ---------- Horizon: estado por jogador, comandos /op e uso de itens ----------
+// Tudo aqui é puro (std apenas, sem tipos do jogo): os helpers injetados
+// (op_register.rs, op_perform.rs, op_use_item.rs) chamam estas funções.
+
+pub mod jogo {
+    use super::{Classe, Condicoes, Ficha, Maldicao, Rng, maldicao_padrao};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// As 28 perícias v0.2 (Tabela 2.1), na ordem do array `Ficha.pericias`
+    /// (mesma ordem do enum Skill do mod Java).
+    pub const PERICIAS: [&str; 28] = [
+        "acrobacia", "adestramento", "artes", "atletismo", "atualidades", "ciencias", "crime",
+        "diplomacia", "enganacao", "fortitude", "furtividade", "iniciativa", "intimidacao",
+        "intuicao", "investigacao", "luta", "medicina", "ocultismo", "percepcao", "pilotagem",
+        "pontaria", "profissao", "reflexos", "religiao", "sobrevivencia", "tatica", "tecnologia",
+        "vontade",
+    ];
+    /// Atributo-base de cada perícia: 0=AGI 1=FOR 2=INT 3=PRE 4=VIG.
+    pub const PERICIA_ATRIBUTO: [usize; 28] = [
+        0, 3, 3, 1, 2, 2, 0, 3, 3, 4, 0, 0, 3, 2, 2, 1, 2, 2, 3, 0, 0, 2, 0, 3, 2, 2, 2, 3,
+    ];
+    /// Perícias "somente treinadas".
+    pub const PERICIA_SOMENTE_TREINADA: [bool; 28] = [
+        false, true, true, false, false, true, true, false, false, false, false, false, false,
+        false, false, false, true, true, false, true, false, true, false, true, false, true,
+        true, false,
+    ];
+    pub const ATRIBUTOS: [&str; 5] = ["agi", "for", "int", "pre", "vig"];
+    pub const NOMES_ATRIBUTOS: [&str; 5] = [
+        "Agilidade", "Força", "Intelecto", "Presença", "Vigor",
+    ];
+
+    /// Estado de um agente no Horizon (espelho da Ficha do mod Java).
+    #[derive(Clone, Debug)]
+    pub struct Estado {
+        pub ficha: Ficha,
+        pub pv: i32,
+        pub pe: i32,
+        pub san: i32,
+        pub pp: i32,
+        pub condicoes: Condicoes,
+        pub maldicoes: Vec<Maldicao>,
+    }
+
+    impl Estado {
+        /// Ficha padrão de um agente recém-recrutado (NEX 20%, Especialista).
+        pub fn nova() -> Self {
+            let mut pericias = [0i32; 28];
+            pericias[0] = 1; // Acrobacia
+            pericias[2] = 2; // Artes
+            pericias[4] = 1; // Atualidades
+            pericias[7] = 1; // Diplomacia
+            let ficha = Ficha::novo(Classe::Especialista, [2, 1, 3, 1, 2], 20, pericias, 5);
+            let e = Estado {
+                pv: ficha.pv_max(),
+                pe: ficha.pe_max(),
+                san: ficha.san_max(),
+                pp: 0,
+                condicoes: Condicoes::default(),
+                maldicoes: Vec::new(),
+                ficha,
+            };
+            e
+        }
+
+        /// Recalcula PV/PE/SAN atuais após mudança de classe/NEX, mantendo a proporção.
+        pub fn revalidar(&mut self) {
+            let (pv_max, pe_max, san_max) =
+                (self.ficha.pv_max(), self.ficha.pe_max(), self.ficha.san_max());
+            self.pv = self.pv.clamp(0, pv_max);
+            self.pe = self.pe.clamp(0, pe_max);
+            self.san = self.san.clamp(0, san_max);
+        }
+
+        fn linha_status(&self) -> String {
+            format!(
+                "{} | NEX {}% | PV {}/{} | PE {}/{} | SAN {}/{} | Defesa {} | PP {} ({})",
+                nome_classe(self.ficha.classe),
+                self.ficha.nex,
+                self.pv,
+                self.ficha.pv_max(),
+                self.pe,
+                self.ficha.pe_max(),
+                self.san,
+                self.ficha.san_max(),
+                self.ficha.defesa(),
+                self.pp,
+                Ficha::patente(self.pp),
+            )
+        }
+    }
+
+    pub fn nome_classe(c: Classe) -> &'static str {
+        match c {
+            Classe::Combatente => "Combatente",
+            Classe::Especialista => "Especialista",
+            Classe::Ocultista => "Ocultista",
+        }
+    }
+
+    static ESTADOS: Mutex<Option<HashMap<String, Estado>>> = Mutex::new(None);
+    static SEMENTE: AtomicU64 = AtomicU64::new(0x04D3_0001);
+
+    fn com_estado<R>(nome: &str, f: impl FnOnce(&mut Estado) -> R) -> R {
+        let mut guard = ESTADOS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let map = guard.get_or_insert_with(HashMap::new);
+        ULTIMO
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(|| nome.to_string())
+            .clone_from(&nome.to_string());
+        let entry = map
+            .entry(nome.to_string())
+            .or_insert_with(Estado::nova);
+        f(entry)
+    }
+
+    fn estado_de(nome: &str) -> Estado {
+        com_estado(nome, |e| e.clone())
+    }
+
+    fn rng_da_rodada() -> Rng {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos() as u64 ^ d.as_secs())
+            .unwrap_or(0x5EED);
+        let semente = nanos ^ SEMENTE.fetch_add(0x9E3779B97F4A7C15, Ordering::Relaxed);
+        Rng::nova(semente)
+    }
+
+    fn indice_pericia(nome: &str) -> Option<usize> {
+        let n: String = nome
+            .chars()
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        PERICIAS.iter().position(|p| *p == n)
+    }
+
+    fn indice_atributo(nome: &str) -> Option<usize> {
+        let n = nome.to_ascii_lowercase();
+        ATRIBUTOS.iter().position(|a| *a == n)
+    }
+
+    fn classe_de(nome: &str) -> Option<Classe> {
+        match nome.to_ascii_lowercase().as_str() {
+            "combatente" => Some(Classe::Combatente),
+            "especialista" => Some(Classe::Especialista),
+            "ocultista" => Some(Classe::Ocultista),
+            _ => None,
+        }
+    }
+
+    fn ajuda() -> Vec<String> {
+        vec![
+            "Ordem Paranormal RPG — comandos /op".to_string(),
+            "/op ficha — mostra sua ficha".to_string(),
+            "/op classe <combatente|especialista|ocultista>".to_string(),
+            "/op atributo <agi|for|int|pre|vig> <0 a 5>".to_string(),
+            "/op nex <5 a 99> — NEX em percentual".to_string(),
+            "/op pericia <nome> <0=destreinado 1=treinado 2=veterano 3=expert>".to_string(),
+            "/op protecao <valor> — bonus de protecao (defesa = 10 + AGI + protecao)".to_string(),
+            "/op rolar <pericia> — teste com pool de d20".to_string(),
+            "/op condicao <abalado|apavorado|alquebrado|desprevenido|indefeso|sangrando>".to_string(),
+            "/op maldicao <ardente|lodoso|insone|sortuda> — contrai; `remover` tira; `listar` lista".to_string(),
+            "/op pp <valor> — pontos de patente".to_string(),
+            "/op descanso — descanso completo (restaura PV, PE e SAN)".to_string(),
+            "Itens: bandagem e cicatrizante curam; frascos elementais restauram 2 PE; manual e grimorio mostram a ficha.".to_string(),
+        ]
+    }
+
+    fn ficha_texto(e: &Estado) -> Vec<String> {
+        let mut linhas = vec![format!("FICHA — {}", e.linha_status())];
+        let attrs: Vec<String> = ATRIBUTOS
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("{} {}", NOMES_ATRIBUTOS[i], e.ficha.attrs[i]))
+            .collect();
+        linhas.push(format!("Atributos: {}", attrs.join(", ")));
+        let treinadas: Vec<String> = PERICIAS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| e.ficha.pericias[*i] > 0)
+            .map(|(i, p)| {
+                let grau = ["Destreinado", "Treinado", "Veterano", "Expert"]
+                    [e.ficha.pericias[i] as usize];
+                format!("{} ({})", p, grau)
+            })
+            .collect();
+        linhas.push(format!(
+            "Pericias treinadas: {}",
+            if treinadas.is_empty() { "nenhuma".to_string() } else { treinadas.join(", ") }
+        ));
+        if e.condicoes != Default::default() {
+            linhas.push(format!("Condicoes: {}", descrever_condicoes(&e.condicoes)));
+        }
+        for m in &e.maldicoes {
+            linhas.push(format!("Maldicao ativa: {} (periodo {}s)", m.nome, m.periodo_ticks / 20));
+        }
+        linhas
+    }
+
+    fn descrever_condicoes(c: &Condicoes) -> String {
+        let mut v: Vec<&str> = Vec::new();
+        if c.apavorado { v.push("Apavorado"); }
+        else if c.abalado { v.push("Abalado"); }
+        if c.alquebrado { v.push("Alquebrado"); }
+        if c.desprevenido { v.push("Desprevenido"); }
+        if c.indefeso { v.push("Indefeso"); }
+        if c.sangrando { v.push("Sangrando"); }
+        v.join(", ")
+    }
+
+    // ----- HUD de status (tecla K alterna; desenhado pelo hook `hud`) -----
+
+    static HUD_LIGADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    /// O estado mostrado no HUD: o último que executou um comando /op.
+    static ULTIMO: Mutex<Option<String>> = Mutex::new(None);
+
+    /// Tecla de ficha pressionada no jogo (client-side): alterna o HUD.
+    pub fn hud_alternar() -> bool {
+        let novo = !HUD_LIGADO.load(Ordering::Relaxed);
+        HUD_LIGADO.store(novo, Ordering::Relaxed);
+        novo
+    }
+
+    pub fn hud_ligado() -> bool {
+        HUD_LIGADO.load(Ordering::Relaxed)
+    }
+
+    /// As linhas do HUD de status. Sem ficha criada, ensina os comandos.
+    pub fn hud_linhas() -> Vec<String> {
+        let alvo = ULTIMO
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(nome) = alvo else {
+            return vec![
+                "Ordem Paranormal RPG".to_string(),
+                "Use /op ficha para criar sua ficha".to_string(),
+                "Use /op ajuda para ver os comandos".to_string(),
+            ];
+        };
+        let e = estado_de(&nome);
+        let mut linhas = vec![format!("{} — NEX {}%", nome, e.ficha.nex)];
+        linhas.push(format!(
+            "PV {}/{}  PE {}/{}  SAN {}/{}",
+            e.pv, e.ficha.pv_max(), e.pe, e.ficha.pe_max(), e.san, e.ficha.san_max()
+        ));
+        linhas.push(format!(
+            "Defesa {} | Protecao +{} | PP {} ({})",
+            e.ficha.defesa(),
+            e.ficha.protecao,
+            e.pp,
+            Ficha::patente(e.pp)
+        ));
+        if e.condicoes != Default::default() {
+            linhas.push(descrever_condicoes(&e.condicoes));
+        }
+        for m in &e.maldicoes {
+            linhas.push(m.nome.to_string());
+        }
+        linhas
+    }
+
+    /// Executa `/op ...` (sem a barra) de um jogador; devolve as linhas de resposta.
+    pub fn comando(nome: &str, linha: &str) -> Vec<String> {
+        let parts: Vec<&str> = linha.split_whitespace().collect();
+        if parts.is_empty() || parts[0] != "op" {
+            return vec![];
+        }
+        match parts.get(1).copied().unwrap_or("ajuda") {
+            "ajuda" | "help" => ajuda(),
+            "ficha" => com_estado(nome, |e| ficha_texto(e)),
+            "classe" => {
+                let Some(c) = parts.get(2).copied().and_then(classe_de) else {
+                    return vec!["Uso: /op classe <combatente|especialista|ocultista>".into()];
+                };
+                com_estado(nome, |e| {
+                    e.ficha.classe = c;
+                    e.revalidar();
+                    vec![format!("Classe alterada para {}. {}", nome_classe(c), e.linha_status())]
+                })
+            }
+            "atributo" => {
+                let Some(valor) = parts.get(3).and_then(|v| v.parse::<i32>().ok()) else {
+                    return vec!["Uso: /op atributo <agi|for|int|pre|vig> <0 a 5>".into()];
+                };
+                let Some(attr) = parts.get(2).copied().and_then(indice_atributo) else {
+                    return vec!["Atributo desconhecido: use agi, for, int, pre ou vig.".into()];
+                };
+                if !(0..=5).contains(&valor) {
+                    return vec!["O atributo vai de 0 a 5.".into()];
+                }
+                com_estado(nome, |e| {
+                    e.ficha.attrs[attr] = valor;
+                    e.revalidar();
+                    vec![format!(
+                        "{} = {}. {}",
+                        NOMES_ATRIBUTOS[attr], valor, e.linha_status()
+                    )]
+                })
+            }
+            "nex" => {
+                let Some(v) = parts.get(2).and_then(|v| v.parse::<i32>().ok()) else {
+                    return vec!["Uso: /op nex <5 a 99>".into()];
+                };
+                if !(5..=99).contains(&v) {
+                    return vec!["O NEX vai de 5% a 99%.".into()];
+                }
+                com_estado(nome, |e| {
+                    e.ficha.nex = v;
+                    e.revalidar();
+                    vec![format!("NEX {}%. {}", v, e.linha_status())]
+                })
+            }
+            "pericia" => {
+                let Some(grau) = parts.get(3).and_then(|v| v.parse::<i32>().ok()) else {
+                    return vec![
+                        "Uso: /op pericia <nome> <0=destreinado 1=treinado 2=veterano 3=expert>"
+                            .into(),
+                    ];
+                };
+                let Some(p) = parts.get(2).copied().and_then(indice_pericia) else {
+                    return vec![format!(
+                        "Pericia desconhecida. Lista: {}",
+                        PERICIAS.join(", ")
+                    )];
+                };
+                if !(0..=3).contains(&grau) {
+                    return vec!["O grau vai de 0 a 3.".into()];
+                }
+                if grau == 0 && PERICIA_SOMENTE_TREINADA[p] {
+                    return vec![format!("{} e somente treinada.", PERICIAS[p])];
+                }
+                com_estado(nome, |e| {
+                    e.ficha.pericias[p] = grau;
+                    vec![format!(
+                        "{} = {} ({:+}). {}",
+                        PERICIAS[p],
+                        ["Destreinado", "Treinado", "Veterano", "Expert"][grau as usize],
+                        e.ficha.bonus_pericia(p),
+                        e.linha_status()
+                    )]
+                })
+            }
+            "protecao" => {
+                let Some(v) = parts.get(2).and_then(|v| v.parse::<i32>().ok()) else {
+                    return vec!["Uso: /op protecao <valor>".into()];
+                };
+                com_estado(nome, |e| {
+                    e.ficha.protecao = v;
+                    vec![format!("Protecao {}. Defesa {}.", v, e.ficha.defesa())]
+                })
+            }
+            "pp" => {
+                let Some(v) = parts.get(2).and_then(|v| v.parse::<i32>().ok()) else {
+                    return vec!["Uso: /op pp <valor>".into()];
+                };
+                com_estado(nome, |e| {
+                    e.pp = v.max(0);
+                    vec![format!("PP {}. Patente: {}.", e.pp, Ficha::patente(e.pp))]
+                })
+            }
+            "rolar" => {
+                let Some(p) = parts.get(2).copied().and_then(indice_pericia) else {
+                    return vec![format!(
+                        "Uso: /op rolar <pericia>. Lista: {}",
+                        PERICIAS.join(", ")
+                    )];
+                };
+                com_estado(nome, |e| {
+                    let mut rng = rng_da_rodada();
+                    let (total, dado, desastre, critico) =
+                        super::testar_pericia(&e.ficha, &mut rng, PERICIA_ATRIBUTO[p], p);
+                    let linhas = vec![format!(
+                        "Teste de {} ({}): d20 {} {} + {} = {}{}{}",
+                        PERICIAS[p],
+                        NOMES_ATRIBUTOS[PERICIA_ATRIBUTO[p]],
+                        dado,
+                        if e.ficha.attrs[PERICIA_ATRIBUTO[p]] > 0 { "(maior)" } else { "(menor)" },
+                        e.ficha.bonus_pericia(p) + e.condicoes.penalidade_teste(),
+                        total,
+                        if critico { " — CRITICO!" } else { "" },
+                        if desastre { " — DESASTRE!" } else { "" },
+                    )];
+                    linhas
+                })
+            }
+            "condicao" => {
+                let Some(c) = parts.get(2).copied() else {
+                    return vec!["Uso: /op condicao <abalado|apavorado|alquebrado|desprevenido|indefeso|sangrando>".into()];
+                };
+                com_estado(nome, |e| {
+                    let ligado = match c.to_ascii_lowercase().as_str() {
+                        "abalado" => {
+                            e.condicoes.abalado = !e.condicoes.abalado;
+                            true
+                        }
+                        "apavorado" => {
+                            e.condicoes.apavorado = !e.condicoes.apavorado;
+                            true
+                        }
+                        "alquebrado" => {
+                            e.condicoes.alquebrado = !e.condicoes.alquebrado;
+                            true
+                        }
+                        "desprevenido" => {
+                            e.condicoes.desprevenido = !e.condicoes.desprevenido;
+                            true
+                        }
+                        "indefeso" => {
+                            e.condicoes.indefeso = !e.condicoes.indefeso;
+                            true
+                        }
+                        "sangrando" => {
+                            e.condicoes.sangrando = !e.condicoes.sangrando;
+                            true
+                        }
+                        _ => false,
+                    };
+                    if !ligado {
+                        return vec!["Condicao desconhecida.".into()];
+                    }
+                    if e.condicoes == Default::default() {
+                        vec!["Condicoes: nenhuma.".into()]
+                    } else {
+                        vec![format!("Condicoes: {}", descrever_condicoes(&e.condicoes))]
+                    }
+                })
+            }
+            "maldicao" => match parts.get(2).copied() {
+                Some("listar") => com_estado(nome, |e| {
+                    if e.maldicoes.is_empty() {
+                        vec!["Nenhuma maldicao ativa.".into()]
+                    } else {
+                        e.maldicoes
+                            .iter()
+                            .map(|m| format!("{} (periodo {}s)", m.nome, m.periodo_ticks / 20))
+                            .collect()
+                    }
+                }),
+                Some("remover") => {
+                    let alvo = parts.get(3).copied().unwrap_or("");
+                    com_estado(nome, |e| {
+                        let antes = e.maldicoes.len();
+                        e.maldicoes.retain(|m| m.id != alvo);
+                        if e.maldicoes.len() == antes {
+                            vec![format!("Voce nao tem a maldicao '{}'.", alvo)]
+                        } else {
+                            vec![format!("Maldicao '{}' removida.", alvo)]
+                        }
+                    })
+                }
+                Some(id) => match maldicao_padrao(id) {
+                    Some(m) => com_estado(nome, |e| {
+                        if e.maldicoes.iter().any(|x| x.id == m.id) {
+                            vec![format!("Voce ja tem a {}.", m.nome)]
+                        } else {
+                            let nome_m = m.nome;
+                            e.maldicoes.push(m);
+                            vec![format!("{} contraida!", nome_m)]
+                        }
+                    }),
+                    None => vec![
+                        "Maldicao desconhecida. Use: ardente, lodoso, insone ou sortuda.".into(),
+                    ],
+                },
+                None => vec!["Uso: /op maldicao <ardente|lodoso|insone|sortuda> | remover <id> | listar".into()],
+            },
+            "descanso" => com_estado(nome, |e| {
+                e.pv = e.ficha.pv_max();
+                e.pe = e.ficha.pe_max();
+                e.san = e.ficha.san_max();
+                e.condicoes = Default::default();
+                vec![format!("Descanso completo! {}", e.linha_status())]
+            }),
+            outra => vec![format!(
+                "Subcomando '{}' desconhecido. Use /op ajuda.",
+                outra
+            )],
+        }
+    }
+
+    /// Resultado de usar um item do mod (botão direito, no Horizon).
+    /// `(consumir, curar_pv_minecraft, linhas)`; linhas vazias e sem consumo = não é nosso.
+    pub fn usar_item(nome: &str, item: &str, _pv_atual: f32, _pv_max: f32) -> (bool, f32, Vec<String>) {
+        let mut rng = rng_da_rodada();
+        let mut rolar_d4 = |n: i32| -> i32 { (0..n).map(|_| (rng.proximo() % 4) as i32 + 1).sum() };
+        match item {
+            "ordemparanormal:bandagem" => {
+                let cura = rolar_d4(2);
+                com_estado(nome, |e| {
+                    e.condicoes.sangrando = false;
+                    (
+                        true,
+                        cura as f32,
+                        vec![format!(
+                            "Bandagem aplicada: cura {} PV (Minecraft {}). Sangramento estancado.",
+                            cura, cura
+                        )],
+                    )
+                })
+            }
+            "ordemparanormal:cicatrizante" => {
+                let cura = rolar_d4(4);
+                (
+                    true,
+                    cura as f32,
+                    vec![format!("Kit cicatrizante: cura {} PV.", cura)],
+                )
+            }
+            "ordemparanormal:frasco_elemental_sangue"
+            | "ordemparanormal:frasco_elemental_morte"
+            | "ordemparanormal:frasco_elemental_conhecimento"
+            | "ordemparanormal:frasco_elemental_energia" => {
+                let elemento = item.trim_start_matches("ordemparanormal:frasco_elemental_");
+                com_estado(nome, |e| {
+                    let max = e.ficha.pe_max();
+                    if e.pe >= max {
+                        (false, 0.0, vec!["Seus PEs estao cheios — guarde o frasco.".into()])
+                    } else {
+                        e.pe = (e.pe + 2).min(max);
+                        (
+                            true,
+                            0.0,
+                            vec![format!(
+                                "Fasco elemental de {} consumido: +2 PE ({}/{}).",
+                                elemento, e.pe, max
+                            )],
+                        )
+                    }
+                })
+            }
+            "ordemparanormal:manual_agente" => {
+                let e = estado_de(nome);
+                (false, 0.0, ficha_texto(&e))
+            }
+            "ordemparanormal:grimorio" => {
+                let e = estado_de(nome);
+                let mut linhas = vec!["Grimorio — voce folheia suas anotacoes...".to_string()];
+                linhas.extend(ficha_texto(&e));
+                if e.maldicoes.is_empty() {
+                    linhas.push("Nenhuma maldicao ativa.".to_string());
+                }
+                (false, 0.0, linhas)
+            }
+            "ordemparanormal:dossie" => {
+                let e = estado_de(nome);
+                (
+                    false,
+                    0.0,
+                    vec![
+                        "Dossie do agente — caso em andamento.".to_string(),
+                        e.linha_status(),
+                    ],
+                )
+            }
+            _ => (false, 0.0, vec![]),
+        }
+    }
+
+    #[cfg(test)]
+    mod testes {
+        use super::*;
+
+        #[test]
+        fn ficha_padrao_e_comandos_basicos() {
+            let linhas = comando("Ana", "op ficha");
+            assert!(linhas[0].contains("NEX 20%"));
+            assert!(linhas[0].contains("PV "));
+            assert!(comando("Ana", "op").len() > 5); // ajuda
+            assert!(comando("Ana", "op xyz")[0].contains("desconhecido"));
+        }
+
+        #[test]
+        fn classe_e_nex_revalidam() {
+            comando("Bia", "op classe ocultista");
+            comando("Bia", "op nex 99");
+            let e = estado_de("Bia");
+            assert_eq!(e.ficha.nex, 99);
+            assert!(e.pe <= e.ficha.pe_max());
+            assert_eq!(e.ficha.pv_max(), 12 + e.ficha.vig() + 2 * e.ficha.niveis_nex());
+        }
+
+        #[test]
+        fn rolar_usa_pericia_e_condicao() {
+            comando("Cris", "op pericia fortitude 3");
+            let linhas = comando("Cris", "op rolar fortitude");
+            assert!(linhas[0].contains("fortitude"));
+            assert!(linhas[0].contains("+ 15")); // expert
+            comando("Cris", "op condicao apavorado");
+            let linhas = comando("Cris", "op rolar pontaria"); // sem treino
+            assert!(linhas[0].contains("pontaria"));
+            assert!(linhas[0].contains("-5")); // penalidade do Apavorado
+        }
+
+        #[test]
+        fn maldicoes_e_descanso() {
+            assert!(comando("Dan", "op maldicao ardente")[0].contains("contraida"));
+            assert!(comando("Dan", "op maldicao ardente")[0].contains("ja tem"));
+            comando("Dan", "op maldicao remover ardente");
+            assert!(comando("Dan", "op maldicao listar")[0].contains("Nenhuma"));
+            comando("Dan", "op condicao indefeso");
+            assert!(comando("Dan", "op descanso")[0].contains("Descanso completo"));
+            assert_eq!(estado_de("Dan").condicoes, Default::default());
+        }
+
+        #[test]
+        fn hud_mostra_a_ficha_do_ultimo_comando() {
+            hud_alternar();
+            assert!(hud_ligado());
+            comando("Fernanda", "op ficha");
+            let linhas = hud_linhas();
+            assert!(linhas[0].contains("Fernanda"));
+            assert!(linhas[1].contains("PV"));
+        }
+
+        #[test]
+        fn itens_consumem_e_curam() {
+            let (consumir, _cura, linhas) = usar_item("Eva", "ordemparanormal:bandagem", 10.0, 20.0);
+            assert!(consumir);
+            assert!(linhas[0].contains("Bandagem"));
+            // Frasco com PE cheio não consome; com PE gasto, consome.
+            comando("Eva", "op classe combatente");
+            let e = estado_de("Eva");
+            assert_eq!(e.pe, e.ficha.pe_max());
+            let (consumir, _, _) = usar_item("Eva", "ordemparanormal:frasco_elemental_energia", 20.0, 20.0);
+            assert!(!consumir);
+            com_estado("Eva", |e| e.pe = 0);
+            let (consumir, _, linhas) = usar_item("Eva", "ordemparanormal:frasco_elemental_energia", 20.0, 20.0);
+            assert!(consumir);
+            assert!(linhas[0].contains("+2 PE"));
+            // Item estranho: não é nosso.
+            let (consumir, cura, linhas) = usar_item("Eva", "minecraft:diamond", 10.0, 20.0);
+            assert!(!consumir && cura == 0.0 && linhas.is_empty());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,10 +1066,10 @@ mod tests {
         // Atributo 0: dois d20, vale o MENOR.
         let (t, _, _, _) = resolver_pool(&[3, 17], 0, 5);
         assert_eq!(t, 8);
-        // Desastre no 1 usado, crítico no 20 usado.
-        let (_, _, desastre, _) = resolver_pool(&[1, 12], 1, 0);
+        // Desastre no 1 usado, crítico no 20 usado (um dado: atributo 1).
+        let (_, _, desastre, _) = resolver_pool(&[1], 1, 0);
         assert!(desastre);
-        let (_, _, _, critico) = resolver_pool(&[20, 4], 1, 0);
+        let (_, _, _, critico) = resolver_pool(&[20], 1, 0);
         assert!(critico);
     }
 

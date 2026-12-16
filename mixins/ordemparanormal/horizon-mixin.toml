@@ -1,6 +1,6 @@
 [mod]
 id = "ordemparanormal"
-version = "0.2.0"
+version = "0.3.1"
 priority = 100
 
 [compatibility]
@@ -19,3 +19,63 @@ kind = "HEAD"
 target = "horizon_client::game::Game<'_>::break_block_as_player"
 helper = "break.rs"
 bindings = [{ name = "pos", ty = "[i32;3]", value = "pos" }]
+
+# Comandos /op (API 8)
+[[injection]]
+id = "op-registrar"
+kind = "HEAD"
+hook = "register_commands"
+hook_version = 1
+helper = "op_register.rs"
+bindings = [{ name = "commands", ty = "&mut Vec<NativeCommand>", value = "commands" }]
+
+[[injection]]
+id = "op-executar"
+kind = "HEAD"
+hook = "perform_command"
+hook_version = 1
+helper = "op_perform.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "player", ty = "&NativeServerPlayer", value = "player" },
+    { name = "command", ty = "&str", value = "command" },
+    { name = "ran", ty = "&mut bool", value = "ran" },
+]
+
+# Uso de itens (API 13)
+[[injection]]
+id = "op-usar-item"
+kind = "HEAD"
+hook = "use_item"
+hook_version = 1
+helper = "op_use_item.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "stack", ty = "&ItemStack", value = "stack" },
+    { name = "claimed", ty = "&mut bool", value = "claimed" },
+]
+
+# Tecla K alterna o HUD de status
+[[injection]]
+id = "op-tecla"
+kind = "HEAD"
+hook = "key"
+hook_version = 1
+helper = "op_key.rs"
+bindings = [
+    { name = "key", ty = "&str", value = "key" },
+    { name = "pressed", ty = "bool", value = "pressed" },
+]
+
+# HUD de status (PV/PE/SAN/Defesa)
+[[injection]]
+id = "op-hud"
+kind = "HEAD"
+hook = "hud"
+hook_version = 1
+helper = "op_hud.rs"
+bindings = [
+    { name = "game", ty = "&mut Game", value = "self" },
+    { name = "batch", ty = "&mut HudBatch", value = "batch" },
+    { name = "corners", ty = "&mut Corners", value = "corners" },
+]
